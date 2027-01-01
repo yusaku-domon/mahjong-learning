@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { KIND_COUNT } from '../core/game';
+import { FACE_COUNT } from '../core/game';
 import { LETTER_FONTS, letters, tileSvg } from '../tile-art';
 import { TILE } from './layout';
 
@@ -27,18 +27,20 @@ function layers(): THREE.CanvasTexture {
 function blank(): THREE.CanvasTexture {
   return painted(240, 320, g => { g.fillStyle = FACE; g.fillRect(0, 0, 240, 320); });
 }
-async function drawFace(texture: THREE.CanvasTexture, kind: number): Promise<void> {
+/** `face` is a kind, or one of the red fives after them. */
+async function drawFace(texture: THREE.CanvasTexture, face: number): Promise<void> {
   const g = texture.image.getContext('2d')!;
-  if (kind >= 9 && kind < 27) {
+  const written = letters(face);
+  if (!written.length && face !== 31) {
     const image = new Image();
-    image.src = 'data:image/svg+xml,' + encodeURIComponent(tileSvg(kind));
+    image.src = 'data:image/svg+xml,' + encodeURIComponent(tileSvg(face));
     await image.decode();
     g.drawImage(image, 12, 16, 216, 288);
   }
   // A picture in an image cannot use the fonts of the page, so the letters are written here,
   // and centered by their ink to stay balanced.
   g.textAlign = 'center';
-  for (const { text, y, size, color } of letters(kind)) {
+  for (const { text, y, size, color } of written) {
     g.font = `${size * 3.75}px ${LETTER_FONTS}`;
     g.fillStyle = color;
     const ink = g.measureText(text);
@@ -48,7 +50,7 @@ async function drawFace(texture: THREE.CanvasTexture, kind: number): Promise<voi
 }
 export class TileMaterials {
   private sideMap = layers();
-  private maps = Array.from({ length: KIND_COUNT }, blank);
+  private maps = Array.from({ length: FACE_COUNT }, blank);
   readonly side = new THREE.MeshStandardMaterial({ map: this.sideMap, roughness: .24 });
   readonly back = new THREE.MeshStandardMaterial({ color: BACK, roughness: .24 });
   /** A shell around a tile, seen from the inside, so that only a rim shows. */
@@ -62,8 +64,8 @@ export class TileMaterials {
   /** @param font settles when the brush letters can be used, or cannot be loaded. */
   constructor(font: Promise<unknown>) { this.drawn = font.then(() => Promise.all(this.maps.map(drawFace))); }
   /** Sides, front and back. */
-  materials(kind: number | null): THREE.Material[] {
-    return [this.side, kind === null ? this.back : this.faces[kind]!, this.back];
+  materials(face: number | null): THREE.Material[] {
+    return [this.side, face === null ? this.back : this.faces[face]!, this.back];
   }
   dispose() {
     for (const thing of [this.side, this.back, this.latest, this.alike, this.sideMap, ...this.faces, ...this.maps]) thing.dispose();

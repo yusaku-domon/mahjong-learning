@@ -18,13 +18,13 @@ describe('table state', () => {
   it('is reproducible and reserves the lesson draw', () => {
     expect(shuffledTiles(9)).toEqual(shuffledTiles(9));
     for (let seed = 0; seed < 100; seed++) {
-      const g = newGame(seed, true);
+      const g = newGame(seed, 'riichi');
       expect(g.live[0]?.kind).toBe(8);
       expect(new Set(all(g).map(t => t.id)).size).toBe(136);
     }
   });
   it('draws and discards without losing tiles', () => {
-    let g = draw(newGame(1, true));
+    let g = draw(newGame(1, 'riichi'));
     expect(g.players[0]!.hand).toHaveLength(14);
     expect(g.live).toHaveLength(69);
     const tile = displayHand(g,0).at(-1)!;

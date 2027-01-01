@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { displayHand, doraIndicator, isOpen, lastDiscard, type Game, type Seat, type Tile } from '../core/game';
+import { DEAD_WALL, displayHand, doraIndicators, emptied, faceOf, isOpen, type Game, type Seat, type Tile } from '../core/game';
 import { SeatAvatars } from './avatars';
-import { atSeat, handPose, INDICATOR_SLOT, opening, riverPose, SEATS, SMALL, TILE, wallPose, type Place } from './layout';
+import { atSeat, handPose, INDICATOR_SLOT, isIndicator, meldPoses, opening, riverPose, SEATS, SMALL, TILE, wallPose, type Place } from './layout';
 import { DicePair, ROLL_MS } from './dice';
 import { Room } from './room';
 import { TileMaterials, tileGeometry } from './tiles';
@@ -93,8 +93,9 @@ export class TableScene {
   }
   /** A phone may take the graphics away while another app is open. */
   private restore = () => { this.room.reflect(); this.paint(); };
-  private addTile(key: string, kind: number | null, p: Pose, rim?: THREE.Material) {
-    const tile = new THREE.Mesh(this.geometry, this.materials.materials(kind));
+  /** A tile without a face is turned over. */
+  private addTile(key: string, shown: Pick<Tile, 'kind' | 'red'> | null, p: Pose, rim?: THREE.Material) {
+    const tile = new THREE.Mesh(this.geometry, this.materials.materials(shown && faceOf(shown)));
     tile.castShadow = tile.receiveShadow = true;
     tile.position.copy(p.position);
     tile.quaternion.copy(p.rotation);
@@ -109,32 +110,42 @@ export class TableScene {
   }
   sync(game: Game, selected: number | null) {
     this.room.show(game);
-    const before = new Map([...this.tiles].filter(([key]) => key.startsWith('hand-')).map(([key]) => [key, this.poseOf(key)!]));
+    // A tile keeps its number when it goes from a hand or a river to a called set.
+    const before = new Map([...this.tiles.keys()].map(key => [key.replace(/^(hand|river|meld)/, 'tile'), { key, pose: this.poseOf(key)! }]));
     this.clear();
     this.dice.group.visible = true;
     this.dice.at(this.rolled = game.dice, 1);
-    const start = opening(game.dice), chosen = game.players[0]!.hand.find(t => t.id === selected)?.kind, dora = doraIndicator(game).kind;
+    const start = opening(game), chosen = game.players[0]!.hand.find(t => t.id === selected)?.kind, doras = doraIndicators(game), gone = new Set(emptied(game).map(i => DEAD_WALL + i));
     const alike = (kind: number) => kind === chosen ? this.materials.alike : undefined;
     for (let slot = game.wallOffset; slot < 136; slot++) {
-      const up = slot === INDICATOR_SLOT;
-      this.addTile('wall-' + slot, up ? dora : null, pose(wallPose(slot, start), SMALL), up ? alike(dora) : undefined);
+      if (gone.has(slot)) continue;
+      const key = 'wall-' + slot, dora = isIndicator(slot, doras.length) ? doras[(INDICATOR_SLOT - slot) / 2]! : null;
+      this.addTile(key, dora, pose(wallPose(slot, start, doras.length), SMALL), dora === null ? undefined : alike(dora.kind));
+      // An indicator of a kan is turned over.
+      const from = before.get(key)?.pose;
+      if (dora !== null && from && from.rotation.angleTo(this.poseOf(key)!.rotation) > 1) void this.fly(from, key, { duration: 320, arc: .22 });
     }
-    const last = lastDiscard(game);
+    const { last } = game;
     for (const seat of SEATS) {
       for (const t of displayHand(game, seat)) {
         const own = seat === 0, key = 'hand-' + t.id;
-        this.addTile(key, own || isOpen(game, seat) ? t.kind : null, pose(handPose(game, seat, t.id, selected), own ? 1 : SMALL));
+        this.addTile(key, own || isOpen(game, seat) ? t : null, pose(handPose(game, seat, t.id, selected), own ? 1 : SMALL));
         if (own && t.id === selected) this.tiles.get(key)!.add(this.outline);
         // The tiles of a hand close the gap, or rise when they are chosen.
-        const from = before.get(key), to = this.poseOf(key)!;
+        const from = before.get('tile-' + t.id)?.pose, to = this.poseOf(key)!;
         if (from && from.position.distanceTo(to.position) > .002) {
           // One that goes far to the left is lifted over the others.
           const way = to.position.x - from.position.x, far = own && Math.abs(way) > .5;
           void this.fly(from, key, far ? { duration: 340, arc: way < 0 ? .46 : .02 } : { duration: 130, arc: 0 });
         }
       }
+      for (const { id, kind, red, place, size } of meldPoses(game, seat)) {
+        const key = 'meld-' + id, from = before.get('tile-' + id);
+        this.addTile(key, kind === null ? null : { kind, ...(red && { red }) }, pose(place, size), kind === null ? undefined : alike(kind));
+        if (from && from.pose.position.distanceTo(this.poseOf(key)!.position) > .002) void this.fly(from.pose, key, from.key === key ? { duration: 130, arc: 0 } : { duration: 380, arc: .34 });
+      }
       const { river, riichi } = game.players[seat]!;
-      river.forEach((t, i) => this.addTile('river-' + t.id, t.kind, pose(riverPose(seat, i, t.id, riichi?.at), SMALL),
+      river.forEach((t, i) => this.addTile('river-' + t.id, t, pose(riverPose(seat, i, t.id, riichi?.at), SMALL),
         alike(t.kind) ?? (last?.seat === seat && last.index === i ? this.materials.latest : undefined)));
     }
     this.paint();
@@ -150,10 +161,10 @@ export class TableScene {
     this.room.show(game, true);
     this.clear();
     this.dice.group.visible = false;
-    const start = opening(game.dice);
+    const start = opening(game);
     for (let slot = 0; slot < 136; slot++) {
       const place = wallPose(slot, start);
-      this.addTile('wall-' + slot, slot === INDICATOR_SLOT ? doraIndicator(game).kind : null, pose({ ...place, lean: Math.PI / 2 }, SMALL));
+      this.addTile('wall-' + slot, slot === INDICATOR_SLOT ? doraIndicators(game)[0]! : null, pose({ ...place, lean: Math.PI / 2 }, SMALL));
     }
     this.paint();
   }
@@ -177,7 +188,7 @@ export class TableScene {
   turnIndicator(game: Game): Promise<void> {
     const key = 'wall-' + INDICATOR_SLOT, from = this.poseOf(key), tile = this.tiles.get(key);
     if (!from || !tile) return Promise.resolve();
-    tile.quaternion.copy(pose(wallPose(INDICATOR_SLOT, opening(game.dice)), SMALL).rotation);
+    tile.quaternion.copy(pose(wallPose(INDICATOR_SLOT, opening(game)), SMALL).rotation);
     return this.fly(from, key, { duration: 320, arc: .22 });
   }
   /** Brings tiles from the wall to the places of a hand. `places` are the tiles that will stand there in the end. */
@@ -187,7 +198,7 @@ export class TableScene {
       if (!from || !old) return;
       old.removeFromParent();
       this.tiles.delete('wall-' + slot);
-      this.addTile('hand-' + t.id, own ? t.kind : null, pose(handPose(game, seat, places[i]!), own ? 1 : SMALL));
+      this.addTile('hand-' + t.id, own ? t : null, pose(handPose(game, seat, places[i]!), own ? 1 : SMALL));
       return this.fly(from, 'hand-' + t.id, { duration: 250, delay: Math.floor(i / 2) * 25, arc: .3 });
     }));
   }

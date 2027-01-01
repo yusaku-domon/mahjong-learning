@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import type { Game } from '../core/game';
+import { roundName, type Game } from '../core/game';
 import { atSeat, CONSOLE, RIM, SEATS } from './layout';
 import { rimGeometry } from './rim';
 import { boards, cloth, WALNUT } from './wood';
@@ -137,15 +137,18 @@ export class Room {
     const sans = '"Hiragino Sans", "Yu Gothic", system-ui, sans-serif';
     // Seen from the seat the plate is flat, so what faces the seat is written tall.
     g.setTransform(1, 0, 0, 1.45, 512, 512);
-    g.fillStyle = '#f2ead6'; g.font = `700 150px ${sans}`; g.fillText('東1局', 0, -58);
-    g.fillStyle = '#9fd8bd'; g.font = `600 104px ${sans}`; g.fillText(dealing ? '配牌' : `残り ${game.live.length}`, 0, 84);
+    g.fillStyle = '#f2ead6'; g.font = `700 150px ${sans}`; g.fillText(roundName(game.round), 0, -58);
+    g.fillStyle = '#9fd8bd'; g.font = `600 104px ${sans}`; g.fillText(dealing ? '配牌' : `残り ${game.live.length}`, 0, 70);
+    // The extra for repeated hands, and what was paid for riichi.
+    const sticks = Math.round(game.deposit / 1000), notes = [game.round.honba ? `${game.round.honba}本場` : '', sticks ? `供託 ${sticks}` : ''].filter(Boolean);
+    if (notes.length) { g.fillStyle = '#e8c98e'; g.font = `600 66px ${sans}`; g.fillText(notes.join('　'), 0, 164); }
     for (const seat of SEATS) {
       const on = !over && !dealing && game.turn === seat, tall = seat % 2 === 0 ? 1.3 : 1;
       g.setTransform(1, 0, 0, 1, 512, 512); g.rotate(-seat * Math.PI / 2);
       g.fillStyle = on ? '#ffb84d' : '#26332d'; g.beginPath(); g.roundRect(-330, 470, 660, 24, 12); g.fill();
       g.translate(0, 388); g.scale(1, tall);
-      g.fillStyle = seat === 0 ? '#c2392f' : '#2d3d36'; g.beginPath(); g.roundRect(-286, -48, 104, 96, 16); g.fill();
-      g.fillStyle = '#fff'; g.font = `700 80px ${sans}`; g.fillText('東南西北'[seat]!, -234, 4);
+      g.fillStyle = seat === game.round.dealer ? '#c2392f' : '#2d3d36'; g.beginPath(); g.roundRect(-286, -48, 104, 96, 16); g.fill();
+      g.fillStyle = '#fff'; g.font = `700 80px ${sans}`; g.fillText('東南西北'[(seat - game.round.dealer + 4) % 4]!, -234, 4);
       g.fillStyle = on ? '#ffd28a' : '#dfe8e2'; g.font = `600 112px ${sans}`; g.fillText(String(game.points[seat]), 62, 6);
     }
     this.screenMap.needsUpdate = true;
