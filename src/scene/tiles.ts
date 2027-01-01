@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { tileName } from '../core/game';
+import { TILE_FONT } from './tileFont';
 
 export const TILE_SIZE = [.282, .47, .17] as const;
-const numbers = ['','一','二','三','四','五','六','七','八','九'];
+const numbers = ['','一','二','三','四','伍','六','七','八','九'];
 const honors = ['東','南','西','北','白','發','中'];
 const dots: Record<number, number[][]> = {
   1:[[48,72]], 2:[[48,36],[48,108]], 3:[[25,28],[48,72],[71,116]],
@@ -14,22 +15,26 @@ const dots: Record<number, number[][]> = {
   9:[[22,24],[48,24],[74,24],[22,72],[48,72],[74,72],[22,120],[48,120],[74,120]],
 };
 function faceTexture(kind: number): THREE.CanvasTexture {
-  const c = document.createElement('canvas'); c.width = 128; c.height = 192;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 384;
   const g = c.getContext('2d')!;
-  g.scale(4/3, 4/3); // 96 x 144 design grid
+  g.scale(8/3, 8/3); // 96 x 144 design grid
   const grad = g.createLinearGradient(0,0,96,144);
-  grad.addColorStop(0,'#fffdf0'); grad.addColorStop(.65,'#f7efd9'); grad.addColorStop(1,'#e8ddbc');
+  grad.addColorStop(0,'#fffef8'); grad.addColorStop(.75,'#faf8ee'); grad.addColorStop(1,'#eee9da');
   g.fillStyle = grad; g.fillRect(0,0,96,144);
-  g.strokeStyle = '#c6b994'; g.lineWidth = 1.5; g.strokeRect(4,4,88,136);
-  g.textAlign = 'center'; g.textBaseline = 'middle';
+  // Center by the ink bounds so the calligraphy stays balanced across glyphs.
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   const text = (s: string, y: number, size: number, color: string) => {
-    g.font = `bold ${size}px "Hiragino Sans", "Yu Gothic", sans-serif`;
-    g.fillStyle = color; g.fillText(s,48,y);
+    g.font = `${size}px "${TILE_FONT}", "Yu Mincho", "Hiragino Mincho ProN", serif`;
+    const m = g.measureText(s);
+    g.fillStyle = color;
+    g.fillText(s, 48, y + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2, 82);
   };
-  if (kind < 9) { text(numbers[kind+1]!,43,51,'#28332a'); text('萬',102,49,'#a4342b'); }
-  else if (kind >= 27) {
-    if (kind === 31) { g.strokeStyle='#58758d'; g.lineWidth=4; g.strokeRect(18,20,60,104); }
-    else text(honors[kind-27]!,72,66,kind===33?'#a32c29':kind===32?'#246e45':'#28332a');
+  if (kind < 9) {
+    text(numbers[kind+1]!, 40, 53, '#24231f');
+    text('萬', 104, 53, '#a52826');
+  } else if (kind >= 27) {
+    // 白 is traditionally an unmarked face.
+    if (kind !== 31) text(honors[kind-27]!, 72, 78, kind===33?'#a52826':kind===32?'#236744':'#24231f');
   } else {
     const n = kind % 9 + 1;
     dots[n]!.forEach(([x,y],i) => {

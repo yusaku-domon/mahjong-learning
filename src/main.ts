@@ -1,7 +1,10 @@
 import './style.css';
 import { newGame, draw, discard, botDiscard, displayHand, tileName, tileReading, SEAT_NAMES, type Game } from './core/game';
 import { TableScene } from './scene/table';
+import { loadTileFont } from './scene/tileFont';
 
+async function start() {
+await loadTileFont();
 const app = document.querySelector<HTMLDivElement>('#app')!;
 app.innerHTML = `
   <header class="topbar"><div class="brand"><span class="mark" aria-hidden="true">🀄</span><div><strong>麻雀の学び場</strong><small>MAHJONG LEARNING</small></div></div><span class="badge">着席対局 · 3D プレビュー</span></header>
@@ -114,3 +117,6 @@ canvas.addEventListener('pointerup', e => {
 });
 canvas.addEventListener('pointercancel', () => { drag = null; });
 restart(true);
+
+}
+void start();
