@@ -2,6 +2,7 @@ import './style.css';
 import { newGame, draw, discard, botDiscard, displayHand, tileName, tileReading, SEAT_NAMES, type Game } from './core/game';
 import { TableScene } from './scene/table';
 import { loadTileFont } from './scene/tileFont';
+import { mountScorePreview } from './scorePreview';
 
 async function start() {
 await loadTileFont();
@@ -13,6 +14,7 @@ app.innerHTML = `
     <section class="stage" aria-label="一人称の麻雀卓">
       <canvas id="table" aria-label="3D麻雀卓。ドラッグで視点を動かせます。牌は下の一覧からも選べます。"></canvas>
       <span class="seat-label" aria-hidden="true">下家</span><span class="seat-label" aria-hidden="true">対面</span><span class="seat-label" aria-hidden="true">上家</span>
+      <div id="self-score" class="self-score" hidden></div>
       <div class="stage-tip">ドラッグで視点移動 · 牌をクリックして選択</div>
       <div id="webgl-error" hidden>3D表示を利用できません。下の牌一覧から練習できます。</div>
     </section>
@@ -21,11 +23,26 @@ app.innerHTML = `
       <div id="hand" class="hand" aria-label="手牌を選択"></div>
       <div class="action-row"><p id="selection" aria-live="polite"></p><button id="discard" class="primary">選んだ牌を捨てる</button></div>
     </section>
+    <details class="score-preview" id="score-preview">
+      <summary>点数の動きを学ぶ</summary>
+      <p>ロン・ツモと親・子を切り替え、卓の持ち点と支払いを確認できます。</p>
+      <div class="score-controls">
+        <label>和了り方<select id="score-method"><option value="ron">ロン</option><option value="tsumo">ツモ</option></select></label>
+        <label>あなたの立場<select id="score-position"><option value="child">子</option><option value="dealer">親</option></select></label>
+        <label>点数の例<select id="score-example"><option value="mangan">満貫（5翻）</option><option value="simple">3翻30符</option></select></label>
+      </div>
+      <div class="score-details">
+        <div><p id="score-state" aria-live="polite"></p><strong id="score-total"></strong><ul id="score-routes"></ul><p id="score-explain"></p><ul id="score-balances" aria-label="4人の持ち点"></ul></div>
+        <div class="buttons"><button id="score-apply" class="primary">点数を移動</button><button id="score-reset" class="secondary">リセット</button></div>
+      </div>
+      <p class="notice">学習用の例です。本場と供託は省略しています。対局の持ち点には反映されません。</p>
+    </details>
     <section class="bottom-grid"><div class="panel"><h2>練習を始め直す</h2><div class="buttons"><button id="lesson" class="secondary">練習用の配牌</button><button id="random" class="secondary">ランダムな配牌</button></div><p>練習用の配牌では最初の手牌が毎回同じです。</p></div>
     <div class="panel"><h2>対局の記録</h2><ol id="log"></ol></div></section>
-    <p class="notice">操作確認用の試作です。鳴き・和了判定・役・点数計算はまだ実装していません。</p>
+    <p class="notice">操作確認用の試作です。鳴き・和了判定・役・実対局の点数計算はまだ実装していません。</p>
   </main>`;
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+mountScorePreview();
 const canvas = el<HTMLCanvasElement>('table');
 let scene: TableScene | null = null;
 try { scene = new TableScene(canvas, [...document.querySelectorAll<HTMLElement>('.seat-label')]); }
@@ -56,6 +73,7 @@ async function advance(token: number) {
   if (token !== generation) return;
   busy = true;
   if (game.phase === 'draw') {
+    if (game.turn !== 0) scene?.playAvatar(game.turn);
     const source = scene?.snapshot('wall-' + game.wallOffset);
     game = draw(game);
     if (game.phase === 'finished') { selected = null; busy = false; scene?.sync(game, null); render(); return; }

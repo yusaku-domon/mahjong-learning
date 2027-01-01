@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { displayHand, type Game, type Seat } from '../core/game';
 import { SEATS, handPose, riverPose, wallPose, type Point } from './layout';
 import { TileMaterials, tileGeometry, TILE_SIZE } from './tiles';
+import { SeatAvatars } from './avatars';
 
 type Pose = { position: THREE.Vector3; rotation: THREE.Quaternion; scale: THREE.Vector3 };
 type TileGroup = THREE.Group;
@@ -46,10 +47,35 @@ function applyPose(g: TileGroup, p: Pose) {
 function capture(g: TileGroup): Pose {
   return {position:g.position.clone(),rotation:g.quaternion.clone(),scale:g.scale.clone()};
 }
+function selectionOutline(): THREE.Group {
+  const group=new THREE.Group();
+  const material=new THREE.MeshBasicMaterial({color:0x00d9ff,toneMapped:false});
+  const edge=new THREE.CylinderGeometry(.009,.009,1,8);
+  const corner=new THREE.SphereGeometry(.009,8,6);
+  const points:THREE.Vector3[]=[];
+  for(let i=0;i<8;i++){
+    const p=new THREE.Vector3((i&1) ? .1425 : -.1425,(i&2) ? .2365 : -.2365,(i&4) ? .087 : -.087);
+    points.push(p);
+    const joint=new THREE.Mesh(corner,material);joint.position.copy(p);group.add(joint);
+  }
+  const axis=new THREE.Vector3(0,1,0);
+  for(let i=0;i<8;i++) for(const bit of [1,2,4]){
+    if(i&bit)continue;
+    const a=points[i]!,b=points[i|bit]!,direction=b.clone().sub(a);
+    const line=new THREE.Mesh(edge,material);
+    line.position.copy(a).add(b).multiplyScalar(.5);
+    line.scale.y=direction.length();
+    line.quaternion.setFromUnitVectors(axis,direction.normalize());
+    group.add(line);
+  }
+  return group;
+}
 export class TableScene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(65, 1, .05, 40);
+  private avatars = new SeatAvatars();
+  private outline = selectionOutline();
   private tileRoot = new THREE.Group();
   private tiles = new Map<string,TileGroup>();
   private geometry = tileGeometry();
@@ -79,7 +105,7 @@ export class TableScene {
     sun.shadow.camera.left=-5;sun.shadow.camera.right=5;sun.shadow.camera.top=5;sun.shadow.camera.bottom=-5;
     sun.shadow.bias=-.0003;sun.shadow.normalBias=.015;this.scene.add(sun);
     const fill=new THREE.DirectionalLight(0xb9e1db,1.0);fill.position.set(4,4,-4);this.scene.add(fill);
-    this.makeTable();this.scene.add(this.tileRoot);
+    this.makeTable();this.scene.add(this.tileRoot);this.scene.add(this.avatars.group,this.outline);this.outline.visible=false;
     this.setView(0,0);
     this.observer=new ResizeObserver(()=>this.resize());this.observer.observe(canvas);
     this.resize();this.frame=requestAnimationFrame(this.loop);
@@ -127,7 +153,11 @@ export class TableScene {
     g.add(m);applyPose(g,p);this.tileRoot.add(g);this.tiles.set(key,g);
   }
   sync(game:Game, selected:number|null) {
-    this.tileRoot.clear();this.tiles.clear();
+    this.tileRoot.clear();this.tiles.clear();this.outline.visible=false;
+    if(selected!==null && game.players[0]!.hand.some(t=>t.id===selected)){
+      const q=handPose(game,0,selected,selected);
+      this.outline.position.set(...q.position);this.outline.visible=true;
+    }
     for(let slot=game.wallOffset;slot<136;slot++){
       const q=wallPose(slot),indicator=slot===122;
       // The back is the front face of a face-down tile.
@@ -170,7 +200,11 @@ export class TableScene {
     if(original)original.visible=true;
     this.scene.remove(m.source,m.target);this.moving=null;m.resolve(false);this.dirty=true;
   }
+  playAvatar(seat:Seat){
+    if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)this.avatars.play(seat);
+  }
   private loop = (now:number) => {
+    if(this.avatars.update(now))this.dirty=true;
     if(this.moving) {
       const m=this.moving,u=Math.min(1,(now-m.started)/m.duration),e=u*u*(3-2*u);
       const p=m.from.position.clone().lerp(m.to.position,e);p.y+=Math.sin(Math.PI*u)*.23;
@@ -187,7 +221,7 @@ export class TableScene {
   private positionLabels() {
     for(let i=1;i<4;i++){
       const seat=i as Seat, p=vec([0,0,0]);
-      const a=seat*Math.PI/2;p.set(Math.sin(a)*2.13,.96,Math.cos(a)*2.13).project(this.camera);
+      const a=seat*Math.PI/2;p.set(Math.sin(a)*3.03,2.02,Math.cos(a)*3.03).project(this.camera);
       const el=this.labels[i-1];if(!el)continue;
       el.style.left=`${Math.max(5,Math.min(95,(p.x+1)*50))}%`;
       el.style.top=`${Math.max(5,Math.min(95,(-p.y+1)*50))}%`;
@@ -203,6 +237,9 @@ export class TableScene {
   }
   dispose() {
     this.cancelAnimation();cancelAnimationFrame(this.frame);this.observer.disconnect();
+    const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>();
+    this.outline.traverse(o=>{if(o instanceof THREE.Mesh){geometries.add(o.geometry);materials.add(o.material as THREE.Material);}});
+    geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());this.avatars.dispose();
     this.geometry.dispose();this.materials.dispose();this.resources.forEach(r=>r.dispose());this.renderer.dispose();
   }
 }
