@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>麻雀の学び場｜操作見本</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f3ed;color:#253932;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",sans-serif;font-size:16px;line-height:1.6}button{font:inherit;cursor:pointer}button:focus-visible{outline:3px solid #d47b2c;outline-offset:3px}button{border:1px solid #c6d2c8;border-radius:10px;background:#fff;color:#253932;padding:9px 15px}button:hover{background:#e8eee6}button:disabled{opacity:.5;cursor:default}.primary{background:#235c48;border-color:#235c48;color:white;font-weight:700}.primary:hover{background:#194835}.bar{background:#fffdf8;border-bottom:1px solid #d7ded4;position:sticky;top:0;z-index:2}.barin{max-width:1180px;margin:auto;padding:12px 22px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}.brand{font-weight:800;letter-spacing:.04em;font-size:21px;display:flex;align-items:center;gap:9px}.brandmark{display:inline-grid;place-items:center;background:#235c48;color:#fff;border-radius:8px;width:30px;height:37px;font-size:18px}.nav{display:flex;gap:6px;flex-wrap:wrap}.nav button{background:transparent;border-color:transparent;font-size:14px}.nav button[aria-current=page]{background:#e1ede3;color:#194835;border-color:#a8c5b1;font-weight:700}.demo{margin-left:auto;font-size:12px;color:#596b60;border:1px solid #cbd6cd;border-radius:20px;padding:4px 10px}main{max-width:1180px;margin:auto;padding:28px 22px 60px}.kicker{font-size:12px;font-weight:750;letter-spacing:.13em;color:#426951}h1{font-size:clamp(27px,4vw,42px);line-height:1.25;margin:8px 0 10px;letter-spacing:-.035em}h2{font-size:23px;line-height:1.4;margin:0 0 8px}h3{font-size:18px;margin:0 0 6px}p{margin:0 0 12px}.muted{color:#57695f}.hero{padding:clamp(20px,4vw,40px);background:#e2ebdf;border:1px solid #bdcfbd;border-radius:22px;display:grid;grid-template-columns:1.4fr 1fr;align-items:center;gap:24px}.hero-art{display:flex;justify-content:center;align-items:center;gap:6px;transform:rotate(-3deg);padding:15px 0}.hero-art .tile{width:58px;height:82px;box-shadow:0 5px 0 #b3b3a1,0 9px 12px #29442e25}.section{margin-top:26px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.panel{background:#fffdf8;border:1px solid #d4ded2;border-radius:16px;padding:20px}.num{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;background:#dce9dc;color:#235c48;font-weight:800;margin-bottom:10px}.progress{height:8px;border-radius:20px;background:#d5dfd4;overflow:hidden;margin:9px 0}.progress i{display:block;height:100%;background:#3b795d;border-radius:20px}.small{font-size:13px}.tiles{display:flex;gap:5px;flex-wrap:wrap;align-items:center}.tile{display:inline-flex;align-items:center;justify-content:center;width:45px;height:62px;flex:none;border:1px solid #aeb6a5;border-radius:6px;background:linear-gradient(135deg,#fffef5,#f5efd9);box-shadow:0 3px 0 #b8bdab;vertical-align:middle;padding:3px;color:#26352e}.tile svg{width:100%;height:100%}.tile.sm{width:29px;height:40px;border-radius:4px;padding:2px;box-shadow:0 2px 0 #b8bdab}.tile.lg{width:61px;height:84px}.tile button{padding:0}.tilebtn{padding:0;border:0;background:none;border-radius:7px;display:inline-flex;position:relative}.tilebtn:hover{background:none;transform:translateY(-2px)}.tilebtn.chosen .tile{border:2px solid #26765b;box-shadow:0 3px 0 #26765b}.tilebtn:disabled{opacity:.65}.tilebtn:disabled:hover{transform:none}.lesson{display:grid;grid-template-columns:1.5fr 1fr;gap:16px}.quiz{background:#fffdf8;border:1px solid #d4ded2;border-radius:18px;padding:clamp(18px,3vw,28px)}.quiztile{display:flex;justify-content:center;padding:22px 0}.answers{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.answers button{text-align:left}.feedback{border-radius:12px;background:#e4eee2;padding:13px 15px;margin-top:14px;color:#214d39}.feedback.bad{background:#fff0d6;color:#694414}.suits{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}.suits button[aria-pressed=true]{background:#235c48;color:white;border-color:#235c48}.catalog{display:grid;grid-template-columns:repeat(auto-fill,minmax(63px,1fr));gap:11px}.catalog button{padding:8px 3px;display:flex;flex-direction:column;align-items:center;gap:6px;background:#f8f7ee;font-size:12px}.catalog button[aria-pressed=true]{outline:2px solid #26765b}.table-layout{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:16px}.table{background:#215743;color:#f1f5eb;border-radius:20px;padding:16px;box-shadow:inset 0 0 0 5px #ffffff0d;min-width:0}.tabletop{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:13px}.seat{border:1px solid #ffffff32;background:#ffffff0c;border-radius:10px;padding:8px;text-align:center;font-size:13px}.backs{display:flex;justify-content:center;gap:2px;margin-top:4px}.backs i{width:10px;height:15px;border-radius:3px;background:#bed7a5;border:1px solid #91b579}.center{background:#184735;border:1px solid #ffffff30;border-radius:13px;padding:14px;margin:10px 0 16px;min-height:118px}.centerhead{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;color:#dce8d6}.river{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}.hand{display:flex;gap:5px;flex-wrap:wrap;align-items:end;padding:12px 0 7px}.hand .drawn{margin-left:10px}.you{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.table .muted{color:#c5d9cd}.table .tile{color:#26352e}.hintbox{position:sticky;top:85px;align-self:start}.step{border-left:3px solid #9abb9c;padding:8px 0 8px 12px;margin:9px 0;font-size:14px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.notice{background:#f1e9d6;border:1px solid #ddcba8;color:#654b21;border-radius:12px;padding:12px 15px;margin-top:14px}.hidden{display:none!important}.bottom{font-size:12px;color:#68776c;margin-top:20px}.chip{display:inline-block;background:#dce9dc;color:#235c48;padding:3px 9px;border-radius:20px;font-size:12px;font-weight:700}
+@media(max-width:850px){.table-layout,.lesson,.hero{grid-template-columns:1fr}.hintbox{position:static}.grid{grid-template-columns:1fr 1fr}.demo{display:none}}@media(max-width:520px){main,.barin{padding-left:12px;padding-right:12px}.grid{grid-template-columns:1fr}.table{padding:10px}.tile{width:36px;height:50px}.tile.lg{width:53px;height:73px}.nav button{padding:7px}.answers{grid-template-columns:1fr}.hero-art .tile{width:43px;height:62px}}
+.reading-help{background:#e4eee2;border:1px solid #c5d6c4;border-radius:12px;padding:12px 15px;margin:12px 0;color:#214d39}
+.tile-reading{font-size:13px;font-weight:700;color:#235c48}
+.table .tile-reading{color:#e3f1dd}
+.reading-label{display:flex;gap:7px;align-items:center;font-size:14px;cursor:pointer}
+.reading-label input{accent-color:#235c48;width:17px;height:17px}
+.hand .tilebtn.with-reading{flex-direction:column;align-items:center;gap:5px}
+@media(max-width:520px){.tile-reading{font-size:11px}}
+.hand{display:flex;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;gap:4px;padding:13px 3px 10px;scrollbar-width:thin;align-items:end}
+.hand .tilebtn{flex:none}.hand .tile{width:clamp(34px,4vw,45px);height:clamp(48px,5.5vw,62px)}
+.hand .tilebtn.drawn{margin-left:12px}.hand .tile-reading{font-size:10px;white-space:nowrap}
+.hand-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.hand-tools button{font-size:13px;padding:6px 10px}
+.hand .tilebtn[draggable=true]{cursor:grab}
+</style></head><body>
+<header class="bar"><div class="barin"><div class="brand"><span class="brandmark">東</span>麻雀の学び場</div><nav class="nav" aria-label="画面"><button data-page="home">ホーム</button><button data-page="tiles">牌の一覧</button><button data-page="quiz">牌クイズ</button><button data-page="table">対局練習</button></nav><span class="demo">操作見本 · 固定シナリオ</span></div></header>
+<main id="view"></main>
+<script>
+const $=s=>document.querySelector(s);
+const names={m:'萬子',p:'筒子',s:'索子',z:'字牌'};
+const honors=['東','南','西','北','白','發','中'];
+const readings=['東（トン）','南（ナン）','西（シャー）','北（ペー）','白（ハク）','發（ハツ）','中（チュン）'];
+const nums=['','一','二','三','四','五','六','七','八','九'];
+function label(id){let t=id[0],n=+id[1];return t==='z'?readings[n-1]:nums[n]+({m:'萬',p:'筒',s:'索'}[t])}
+const numberReadings=['','イー','リャン','サン','スー','ウー','ロー','チー','パー','キュー'];
+function pronunciation(id){let t=id[0],n=+id[1];return t==='z'?['','トン','ナン','シャー','ペー','ハク','ハツ','チュン'][n]:numberReadings[n]+({m:'マン',p:'ピン',s:'ソー'}[t])}
+function circle(x,y,r,c){return '<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>'}
+function tile(id,size=''){
+ let t=id[0],n=+id[1],art='';
+ if(t==='m')art='<text x="22" y="25" text-anchor="middle" font-size="23" font-weight="700" fill="#26352e">'+nums[n]+'</text><text x="22" y="49" text-anchor="middle" font-size="22" font-weight="700" fill="#a4352d">萬</text>';
+ if(t==='z'){let c=n===7?'#ae312d':n===6?'#267046':'#26352e';art=n===5?'<rect x="8" y="11" width="28" height="38" rx="2" fill="none" stroke="#547b9d" stroke-width="2"/>':'<text x="22" y="40" text-anchor="middle" font-size="32" font-weight="700" fill="'+c+'">'+honors[n-1]+'</text>'}
+ let patterns={1:[[22,30]],2:[[22,17],[22,43]],3:[[11,14],[22,30],[33,46]],4:[[11,17],[33,17],[11,43],[33,43]],5:[[11,15],[33,15],[22,30],[11,45],[33,45]],6:[[11,13],[33,13],[11,30],[33,30],[11,47],[33,47]],7:[[10,10],[22,19],[34,10],[11,32],[33,32],[11,47],[33,47]],8:[[11,10],[33,10],[11,23],[33,23],[11,37],[33,37],[11,50],[33,50]],9:[[9,12],[22,12],[35,12],[9,30],[22,30],[35,30],[9,48],[22,48],[35,48]]};
+ if(t==='p')art=patterns[n].map(([x,y],i)=>{let c=n===5&&i===2?'#aa302b':i%3===0?'#21664b':'#315a8b';return circle(x,y,n===1?12:4.8,c)+circle(x,y,n===1?8:2.4,'#fff9e6')+circle(x,y,n===1?4:1,c)}).join('');
+ if(t==='s')art=patterns[n].map(([x,y],i)=>{let c=n===1?'#b2392d':i%4===0?'#315a8b':'#27704b';return '<g stroke="'+c+'" stroke-width="3" stroke-linecap="round"><path d="M'+x+' '+(y-5)+'v10 M'+(x-2.7)+' '+(y-2)+'h5.4 M'+(x-2.7)+' '+(y+3)+'h5.4"/></g>'}).join('');
+ return '<span class="tile '+size+'" role="img" aria-label="'+label(id)+'"><svg viewBox="0 0 44 60" aria-hidden="true">'+art+'</svg></span>'
+}
+let page='home',suit='m',selected='m1',qIndex=0,answer=null,tableStep=0,hint=0,chosen=-1,notice='',showReading=true,quizReading=false,autoSort=true,manualOrder=null;
+const quiz=[['m3',['三萬','三筒','三索','東']],['p5',['五索','五萬','五筒','白']],['z7',['發','中','南','西']],['s8',['八索','八筒','九索','八萬']],['z1',['北','東','白','南']]];
+let progress={done:0,correct:0};
+try{let p=JSON.parse(localStorage.getItem('mahjong-ui-demo-progress'));if(p&&Number.isInteger(p.done)&&Number.isInteger(p.correct))progress={done:Math.max(0,p.done),correct:Math.max(0,p.correct)}}catch{}
+function save(){try{localStorage.setItem('mahjong-ui-demo-progress',JSON.stringify(progress))}catch{}}
+function go(p){page=p;render();window.scrollTo(0,0)}
+function home(){
+ return '<section class="hero"><div><div class="kicker">はじめてのリーチ麻雀</div><h1>牌を読むところから、<br>一局打つところまで。</h1><p class="muted">名前を覚え、形を見つけ、ヒントを使って一手ずつ練習しましょう。</p><div class="row"><button class="primary" data-page="tiles">牌の学習を始める →</button><button data-page="table">対局を試す</button></div></div><div class="hero-art" aria-hidden="true">'+['m1','m2','m3','p5','z1'].map(x=>tile(x)).join('')+'</div></section>'+
+ '<section class="section"><h2>学習の入口</h2><div class="grid"><div class="panel"><div class="num">1</div><h3>牌を覚える</h3><p class="muted">34種類の牌を一覧で確認。クイズは別画面で練習できます。</p><div class="row"><button data-page="tiles">牌の一覧へ</button><button data-page="quiz">クイズへ</button></div></div><div class="panel"><div class="num">2</div><h3>一手を考える</h3><p class="muted">練習卓で牌を選び、段階的なヒントを確認。</p><button data-page="table">対局練習へ</button></div><div class="panel"><div class="num">3</div><h3>振り返る</h3><p class="muted">打牌の理由と待ち牌を見直す。</p><button data-page="table" data-review="1">振り返りの見本</button></div></div></section>'+
+ '<section class="section panel"><div class="kicker">学習記録</div><h3>牌クイズ '+progress.correct+' / '+progress.done+' 問正解</h3><div class="progress"><i style="width:'+Math.min(100,progress.done*20)+'%"></i></div><p class="small muted">5問をひと区切りにした見本です。繰り返し練習できます。</p><button data-reset="progress">記録をリセット</button></section>'
+}
+function tiles(){
+ let count=suit==='z'?7:9;
+ return '<div class="kicker">STEP 01 · 牌の学習</div><h1>牌の名前を覚える</h1><p class="muted">一覧の牌を押すと読み方を確認できます。</p><section class="panel"><h2>牌の一覧</h2><div class="suits">'+Object.entries(names).map(([k,v])=>'<button data-suit="'+k+'" aria-pressed="'+(k===suit)+'">'+v+'</button>').join('')+'</div><div class="catalog">'+Array.from({length:count},(_,i)=>{let x=suit+(i+1);return '<button data-tile="'+x+'" aria-pressed="'+(x===selected)+'">'+tile(x)+'<span>'+label(x)+'</span><span class="tile-reading">'+pronunciation(x)+'</span></button>'}).join('')+'</div><div class="feedback"><strong>'+label(selected)+' · '+pronunciation(selected)+'</strong><br><span class="small">'+({m:'萬子（マンズ）',p:'筒子（ピンズ）',s:'索子（ソウズ）',z:'字牌（ジハイ）'}[selected[0]])+'の牌です。</span></div></section><div class="row" style="margin-top:16px"><button class="primary" data-page="quiz">牌クイズに挑戦 →</button></div>'
+}
+function quizPage(){
+ let [id,opts]=quiz[qIndex];
+ return '<div class="kicker">STEP 01 · 牌の学習</div><h1>牌クイズ</h1><p class="muted">牌の名前を思い出して選びます。</p><section class="quiz"><div class="kicker">読み方クイズ · '+(qIndex+1)+' / '+quiz.length+'</div><h2>この牌は何ですか？</h2><div class="quiztile">'+tile(id,'lg')+'</div><div class="row" style="margin-bottom:12px"><button data-action="reading-hint">'+(quizReading?'読み方を隠す':'読み方のヒント')+'</button>'+(quizReading?'<strong>'+pronunciation(id)+'</strong>':'')+'</div><div class="answers">'+opts.map((v,i)=>'<button data-answer="'+i+'" '+(answer!==null?'disabled':'')+'>'+v+'</button>').join('')+'</div>'+
+ (answer!==null?'<div class="feedback '+(opts[answer]===label(id).split('（')[0]?'':'bad')+'">'+(opts[answer]===label(id).split('（')[0]?'正解です。読み方は '+pronunciation(id)+' です。':'正解は '+label(id)+'（'+pronunciation(id)+'）です。')+'</div><div class="row" style="margin-top:12px"><button class="primary" data-next="quiz">次の問題 →</button></div>':'')+'</section><div class="row" style="margin-top:16px"><button data-page="tiles">牌の一覧に戻る</button></div>'
+}
+const hand=['m1','m2','m3','m4','m5','m6','p2','p3','p4','s6','s7','z1','z1'];
+function handView(){
+ let base=tableStep===0?[...hand,'m9']:tableStep===1?[...hand]:[...hand,'s8'];
+ return !autoSort&&manualOrder?[...manualOrder]:base;
+}
+function moveTile(from,to){
+ if(autoSort)return;
+ let a=handView();if(from<0||to<0||from>=a.length||to>=a.length)return;
+ a.splice(to,0,a.splice(from,1)[0]);manualOrder=a;chosen=to;render();
+}
+function table(){
+ let finished=tableStep>=2,discarded=tableStep>=1;
+ let h=handView();
+ let river=discarded?['m9']:[];
+ let hints=['まず、同じ種類の連続した牌や対子を探します。6索・7索は5索か8索で順子になります。','9萬は今の手では単独です。9萬を捨てると、5索・8索を待つ聴牌になります。','この練習では9萬を選びましょう。実戦では役や他家の捨て牌も判断材料です。'];
+ return '<div class="kicker">STEP 02 · 対局とヒント</div><h1>一手ずつ打ってみる</h1><p class="muted">固定した練習場面です。牌を選び、捨てた後の形を確認します。</p><div class="table-layout"><section class="table"><div class="tabletop">'+['上家 · 25,000','対面 · 25,000','下家 · 25,000'].map(v=>'<div class="seat">'+v+'<div class="backs">'+Array(5).fill('<i></i>').join('')+'</div></div>').join('')+'</div>'+
+ '<div class="center"><div class="centerhead"><strong>東1局 · 0本場</strong><span>ドラ表示牌</span></div><div class="row" style="margin-top:7px">'+tile('p4','sm')+'<span class="small muted">ドラは5筒</span></div><div class="river">'+river.map(x=>tile(x,'sm')).join('')+'</div></div>'+
+ '<div class="you"><strong>あなた · 東家 · 25,000点</strong><span class="small">'+(finished?'ツモ和了':discarded?'聴牌':'打牌を選択')+'</span></div><div class="hand-tools"><label class="reading-label"><input type="checkbox" id="auto-sort" '+(autoSort?'checked':'')+'> 自動で並べ替える</label><label class="reading-label"><input type="checkbox" id="show-reading" '+(showReading?'checked':'')+'> 手牌の読み方を表示</label></div><div class="hand">'+h.map((x,i)=>'<button class="tilebtn '+(showReading?'with-reading ':'')+(chosen===i?'chosen':'')+' '+(autoSort&&((tableStep===0&&i===13)||(tableStep===2&&i===13))?'drawn':'')+'" data-discard="'+i+'" draggable="'+(!autoSort)+'" aria-label="'+label(x)+'、'+pronunciation(x)+'を選択">'+tile(x)+(showReading?'<span class="tile-reading">'+pronunciation(x)+'</span>':'')+'</button>').join('')+'</div>'+
+ (!autoSort?'<div class="hand-tools"><span class="small muted">牌を選んで移動、またはドラッグ</span><button data-action="left" '+(chosen<=0?'disabled':'')+'>← 左へ</button><button data-action="right" '+(chosen<0||chosen>=h.length-1?'disabled':'')+'>右へ →</button></div>':'')+
+ (tableStep===0?'<div class="row"><button class="primary" data-action="discard" '+(chosen<0?'disabled':'')+'>選んだ牌を捨てる</button></div>':tableStep===1?'<div class="row"><button class="primary" data-action="draw">次のツモを見る</button></div>':'<div class="feedback"><strong>8索をツモ。和了です。</strong><br>門前清自摸和 1翻。点数は次の学習で扱います。</div>')+
+ (notice?'<div class="notice" role="status">'+notice+'</div>':'')+'<div class="row" style="margin-top:12px"><button data-action="restart">練習をやり直す</button></div></section>'+
+ '<aside class="panel hintbox"><div class="kicker">学習サポート</div><h2>ヒント</h2><p class="small muted">必要な分だけ開いて考えます。</p>'+hints.slice(0,hint).map((v,i)=>'<div class="step"><strong>ヒント '+(i+1)+'</strong><br>'+v+'</div>').join('')+
+ '<button data-action="hint" '+(hint>=3?'disabled':'')+'>'+(hint===0?'ヒントを見る':hint>=3?'すべて表示済み':'次のヒント')+'</button>'+
+ (discarded?'<div class="feedback">打牌後の待ちは5索・8索です。</div>':'')+'</aside></div>'
+}
+function render(){
+ let scrollLeft=document.querySelector('.hand')?.scrollLeft||0;
+ document.querySelectorAll('.nav button').forEach(b=>{if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+ $('#view').innerHTML=(page==='home'?home():page==='tiles'?tiles():page==='quiz'?quizPage():table())+'<p class="bottom">UI操作見本 · 四人打ちリーチ麻雀の学習用。対局は固定場面で、完全な麻雀エンジンではありません。</p>';
+ let handEl=document.querySelector('.hand');if(handEl)handEl.scrollLeft=scrollLeft;
+}
+document.addEventListener('click',e=>{
+ let b=e.target.closest('button');if(!b||b.disabled)return;let d=b.dataset;
+ if(d.page){if(d.review){tableStep=2;manualOrder=null;chosen=-1;hint=3;notice='振り返りの見本を表示しています。'}go(d.page);return}
+ if(d.suit){suit=d.suit;selected=suit+'1'}
+ if(d.tile)selected=d.tile;
+ if(d.answer!==undefined&&answer===null){answer=+d.answer;progress.done++;if(quiz[qIndex][1][answer]===label(quiz[qIndex][0]).split('（')[0])progress.correct++;save()}
+ if(d.next==='quiz'){qIndex=(qIndex+1)%quiz.length;answer=null;quizReading=false}
+ if(d.reset==='progress'){progress={done:0,correct:0};save()}
+ if(d.discard!==undefined){chosen=+d.discard;notice=''}
+ if(d.action==='reading-hint')quizReading=!quizReading;
+ if(d.action==='left')moveTile(chosen,chosen-1);
+ if(d.action==='right')moveTile(chosen,chosen+1);
+ if(d.action==='hint')hint=Math.min(3,hint+1);
+ if(d.action==='restart'){tableStep=0;hint=0;chosen=-1;notice='';manualOrder=null}
+ if(d.action==='discard'&&chosen>=0){if(handView()[chosen]==='m9'){tableStep=1;manualOrder=null;chosen=-1;notice='9萬を捨てました。5索・8索待ちの聴牌です。'}else{notice='この練習では孤立した9萬を捨てる形を試します。ヒントを開いて比較してみましょう。'}}
+ if(d.action==='draw'&&tableStep===1){tableStep=2;manualOrder=null;chosen=-1;notice='練習用の山から8索を引きました。'}
+ render();
+});
+let dragFrom=-1;
+document.addEventListener('dragstart',e=>{let b=e.target.closest('[data-discard]');if(b&&!autoSort){dragFrom=+b.dataset.discard;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(dragFrom))}});
+document.addEventListener('dragover',e=>{if(!autoSort&&dragFrom>=0&&e.target.closest('[data-discard]'))e.preventDefault()});
+document.addEventListener('drop',e=>{let b=e.target.closest('[data-discard]');if(b&&!autoSort&&dragFrom>=0){e.preventDefault();moveTile(dragFrom,+b.dataset.discard)}dragFrom=-1});
+document.addEventListener('dragend',()=>{dragFrom=-1});
+document.addEventListener('change',e=>{if(e.target.id==='show-reading'){showReading=e.target.checked;render()}if(e.target.id==='auto-sort'){if(!e.target.checked)manualOrder=handView();autoSort=e.target.checked;chosen=-1;render()}});
+render();
+</script></body></html>
