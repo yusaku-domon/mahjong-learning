@@ -1,37 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { botThrow } from '../src/core/bot';
-import { claimant, createTiles, discard, draw, isFuriten, newGame, pass, riichiChoices, ron, tsumo, tsumoScore, waitsOf, type Game, type Seat } from '../src/core/game';
+import { botCall, botKan, botThrow } from '../src/core/bot';
+import { call, claim, createTiles, discard, draw, isFuriten, kan, newGame, pass, riichiChoices, ron, tsumo, tsumoScore, waitsOf, type Game, type Seat } from '../src/core/game';
 import { Practice } from '../src/core/practice';
-import { kinds } from './hands';
-
-/** Nothing that is ready, for players who only throw what they draw. */
-const DULL = ['147m258p369s1234z', '147m258p369s1567z', '258m369p147s2345z', '369m147p258s3467z'];
-/** A game with these hands, in which these tiles are drawn in turn. The dora is the red dragon. */
-function table(hands: Partial<Record<Seat, string>>, live: string, rest = 60): Game {
-  const tiles = createTiles();
-  const take = (kind: number) => { const i = tiles.findIndex(t => t.kind === kind); if (i < 0) throw new Error('No tile left'); return tiles.splice(i, 1)[0]!; };
-  const named = ([0, 1, 2, 3] as const).map(seat => hands[seat] ? kinds(hands[seat]).map(take) : null), next = kinds(live).map(take), dora = take(32), ura = take(30);
-  const players = named.map((hand, seat) => ({ hand: hand ?? kinds(DULL[seat]!).map(take), river: [], riichi: null, missed: false }));
-  const dead = tiles.splice(-14);
-  dead[8] = dora; dead[9] = ura;
-  return { ...newGame(1), players, live: [...next, ...tiles.splice(0, rest)], dead };
-}
-/** The player in turn draws and throws the drawn tile, or another one. */
-function turn(game: Game, kind?: number, declare = false): Game {
-  const next = draw(game), tile = kind === undefined ? next.drawnId! : next.players[next.turn]!.hand.find(t => t.kind === kind)!.id;
-  return discard(next, tile, declare);
-}
-const k = (tile: string) => kinds(tile)[0]!;
-const READY = '234m345p67s88s456p'; // waits for 5 and 8 of sou
-const yaku = (game: Game) => game.result?.kind === 'win' ? game.result.score.yaku.map(y => y.name) : null;
+import { claimant, k, quietly, READY, table, turn, yaku } from './table';
 
 describe('winning', () => {
   it('warns that the tile to be thrown is one that is waited for', () => {
-    const p = Practice.resume({ seed: 1, lesson: false, game: draw(table({ 0: READY }, '5s')), history: [] });
+    const p = Practice.resume({ seed: 1, lesson: null, game: draw(table({ 0: READY }, '5s')), history: [] });
     const { waits, furiten } = p.outlook(p.game.drawnId!);
     expect(waits.map(w => w.kind)).toEqual([k('5s'), k('8s')]);
     expect(furiten).toBe(true);
-    const safe = Practice.resume({ seed: 1, lesson: false, game: draw(table({ 0: READY }, '9m')), history: [] });
+    const safe = Practice.resume({ seed: 1, lesson: null, game: draw(table({ 0: READY }, '9m')), history: [] });
     expect(safe.outlook(safe.game.drawnId!).furiten).toBe(false);
   });
   it('lets the discard be taken, and moves the points', () => {
@@ -126,7 +105,7 @@ describe('riichi', () => {
     game = draw(turn(turn(turn(game))));
     expect(game.players[0]!.riichi!.oneShot).toBe(true);
     expect(() => discard(game, game.players[0]!.hand[0]!.id)).toThrow();
-    game = ron(turn(discard(game, game.drawnId!)));
+    game = ron(turn(quietly(discard(game, game.drawnId!))));
     expect(yaku(game)).toEqual(['ダブル立直', '断么九', '平和']);
   });
   it('is double only with the very first discard', () => {
@@ -156,9 +135,9 @@ describe('the robots', () => {
     while (game.phase !== 'finished') {
       steps(game);
       if (game.phase === 'draw') game = draw(game);
-      else if (game.phase === 'claim') game = ron(game);
+      else if (game.phase === 'claim') { const asked = claim(game)!, option = asked.ron ? null : botCall(game, asked); game = asked.ron ? ron(game) : option ? call(game, option) : pass(game); }
       else if (tsumoScore(game)) game = tsumo(game);
-      else { const t = botThrow(game); game = discard(game, t.id, t.riichi); }
+      else { const option = botKan(game), t = botThrow(game); game = option ? kan(game, option) : discard(game, t.id, t.riichi); }
     }
     return game;
   };
@@ -166,7 +145,7 @@ describe('the robots', () => {
     let won = 0;
     for (let seed = 0; seed < 60; seed++) {
       const end = play(seed, g => {
-        expect(new Set([...g.live, ...g.dead, ...g.players.flatMap(p => [...p.hand, ...p.river])].map(t => t.id)).size).toBe(136);
+        expect(new Set([...g.live, ...g.dead, ...g.players.flatMap(p => [...p.hand, ...p.river, ...p.melds.flatMap(m => m.tiles)])].map(t => t.id)).size).toBe(136);
         expect(g.points.reduce((a, b) => a + b) + g.deposit).toBe(100000);
       });
       if (end.result!.kind === 'win') won++;
@@ -193,10 +172,10 @@ describe('practice with winning', () => {
     p.game = turn(turn(discard(p.game, p.game.drawnId!, riichi), k('1z')), k('5s'));
     return p;
   };
-  const ready = () => { const p = new Practice(1, false); p.game = table({ 0: READY }, '9m1z5s2z1m'); p.skip(); return p; };
+  const ready = () => { const p = new Practice(1, null); p.game = table({ 0: READY }, '9m1z5s2z1m'); p.skip(); return p; };
   it('says what a discard leads to', () => {
     const p = ready();
-    expect(p.outlook(p.game.drawnId!)).toEqual({ away: 0, waits: [{ kind: k('5s'), left: 4 }, { kind: k('8s'), left: 2 }], furiten: false });
+    expect(p.outlook(p.game.drawnId!)).toEqual({ away: 0, waits: [{ kind: k('5s'), left: 4 }, { kind: k('8s'), left: 2 }], furiten: false, yaku: null, bare: [] });
     expect(p.outlook(p.game.players[0]!.hand[0]!.id).away).toBe(1);
   });
   it('declares, throws for the player, and stops for a tile to win with', () => {
@@ -212,7 +191,7 @@ describe('practice with winning', () => {
     expect(p.pass()).toBe(true);
     p.skip();
     expect(p.finished || p.canTsumo).toBe(true);
-    const one = new Practice(1, false);
+    const one = new Practice(1, null);
     one.game = draw(table({ 0: '234m345p56s11z456p' }, '9m'));
     one.declare();
     expect(one.selected).toBe(one.game.drawnId); // nothing else can go
