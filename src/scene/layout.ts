@@ -1,4 +1,4 @@
-import { displayHand, INDICATOR, type Game, type Seat } from '../core/game';
+import { displayHand, INDICATOR, wallOwner, type Game, type Seat } from '../core/game';
 
 export type Point = readonly [number, number, number];
 /** `lean` turns a tile around its long side: 0 stands, a negative value leans it back. */
@@ -23,10 +23,13 @@ export function atSeat(seat: Seat, x: number, y: number, z: number): Point {
   const a = seat * TURN;
   return [x * Math.cos(a) + z * Math.sin(a), y, -x * Math.sin(a) + z * Math.cos(a)];
 }
+/** The places of the wall that are passed over: from the dealer's right corner to the opening, as the dice say. */
+export const opening = (dice: Game['dice']) => ((4 - wallOwner(dice)) % 4) * 34 + (dice[0] + dice[1]) * 2;
 /** Slots follow the order of drawing: clockwise, and from right to left for whoever sits behind the wall. */
-export function wallPose(slot: number): Place {
+export function wallPose(slot: number, start: number): Place {
   if (slot < 0 || slot >= 136) throw new RangeError('Invalid wall slot');
-  const seat = ((4 - Math.floor(slot / 34)) % 4) as Seat, stack = Math.floor((slot % 34) / 2);
+  const place = (slot + start) % 136;
+  const seat = ((4 - Math.floor(place / 34)) % 4) as Seat, stack = Math.floor((place % 34) / 2);
   return {
     position: atSeat(seat, (8 - stack) * (W + .002), slot % 2 === 0 ? D * 1.5 + .004 : D / 2 + .002, 1.95),
     angle: seat * TURN, lean: slot === INDICATOR_SLOT ? -TURN : TURN,

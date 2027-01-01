@@ -10,6 +10,8 @@ export type Game = Readonly<{
   live: readonly Tile[];
   dead: readonly Tile[];
   wallOffset: number;
+  /** What the dealer rolled. It decides where the wall is opened. */
+  dice: readonly [number, number];
   turn: Seat;
   phase: Phase;
   drawnId: number | null;
@@ -68,6 +70,13 @@ export function shuffledTiles(seed: number): Tile[] {
 }
 const sortHand = (hand: readonly Tile[]) => [...hand].sort((a,b) => a.kind - b.kind || a.id - b.id);
 
+const hash = (seed: number, n: number) => {
+  let t = Math.imul(seed ^ (n * 0x9e3779b9), 0x85ebca6b);
+  t = Math.imul(t ^ (t >>> 13), 0xc2b2ae35);
+  return ((t ^ (t >>> 16)) >>> 0) / 4294967296;
+};
+/** Counted from the dealer, counterclockwise: whose wall is opened. */
+export const wallOwner = ([a, b]: Game['dice']): Seat => ((a + b - 1) % 4) as Seat;
 export function newGame(seed: number, lesson = false): Game {
   const pool = shuffledTiles(seed);
   const takeKind = (kind: number): Tile => {
@@ -85,7 +94,9 @@ export function newGame(seed: number, lesson = false): Game {
   }
   const dead = pool.splice(0, 14);
   const live = lessonDraw ? [lessonDraw, ...pool] : pool;
-  return { players, live, dead, wallOffset: 52, turn: 0, phase: 'draw', drawnId: null, events: ['東1局の練習を開始しました。'] };
+  const roll = (n: number) => 1 + Math.floor(hash(seed, n) * 6);
+  const dice = lesson ? [3, 4] as const : [roll(1), roll(2)] as const;
+  return { players, live, dead, dice, wallOffset: 52, turn: 0, phase: 'draw', drawnId: null, events: ['東1局の練習を開始しました。'] };
 }
 function withPlayer(game: Game, seat: Seat, player: Player): Player[] {
   return game.players.map((p, i) => i === seat ? player : p);
