@@ -6,11 +6,11 @@ import { claimant, k, quietly, READY, table, turn, yaku } from './table';
 
 describe('winning', () => {
   it('warns that the tile to be thrown is one that is waited for', () => {
-    const p = Practice.resume({ seed: 1, lesson: null, game: draw(table({ 0: READY }, '5s')), history: [] });
+    const p = Practice.resume({ seed: 1, lesson: null, level: 'normal', game: draw(table({ 0: READY }, '5s')), history: [] });
     const { waits, furiten } = p.outlook(p.game.drawnId!);
     expect(waits.map(w => w.kind)).toEqual([k('5s'), k('8s')]);
     expect(furiten).toBe(true);
-    const safe = Practice.resume({ seed: 1, lesson: null, game: draw(table({ 0: READY }, '9m')), history: [] });
+    const safe = Practice.resume({ seed: 1, lesson: null, level: 'normal', game: draw(table({ 0: READY }, '9m')), history: [] });
     expect(safe.outlook(safe.game.drawnId!).furiten).toBe(false);
   });
   it('lets the discard be taken, and moves the points', () => {
@@ -42,7 +42,7 @@ describe('winning', () => {
   it('gives a discard that two can take to the one who is next', () => {
     const game = turn(table({ 1: READY, 3: '567m234p67s22p678p' }, '5s'));
     expect(claimant(game)).toBe(1);
-    expect((ron(game).result as { winner: number }).winner).toBe(1);
+    expect(ron(game).result).toMatchObject({ wins: [{ winner: 1 }] });
     const own = [0, 1].reduce(g => turn(g), table({ 0: READY, 2: '567m234p67s22p678p' }, '9m5s'));
     expect(claimant(own)).toBe(2);
     const first = [0, 1, 2].reduce(g => turn(g), table({ 0: READY, 1: '567m234p67s22p678p' }, '9m1z5s'));
@@ -119,8 +119,8 @@ describe('riichi', () => {
 });
 describe('an empty wall', () => {
   it('makes those who are not ready pay', () => {
-    const end = (hands: Partial<Record<Seat, string>>) => draw(turn(table(hands, '9m', 0))).result!;
-    expect(end({ 0: READY })).toEqual({ kind: 'draw', ready: [0], changes: [3000, -1000, -1000, -1000] });
+    const end = (hands: Partial<Record<Seat, string>>) => draw(turn(table(hands, '2m', 0))).result!;
+    expect(end({ 0: READY })).toMatchObject({ ready: [0], changes: [3000, -1000, -1000, -1000] });
     expect(end({ 0: READY, 1: '567m234p12s22p678p' }).changes).toEqual([1500, 1500, -1500, -1500]);
     expect(end({}).changes).toEqual([0, 0, 0, 0]);
   });

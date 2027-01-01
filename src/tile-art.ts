@@ -1,7 +1,7 @@
-import { tileName } from './core/game';
+import { KIND_COUNT, tileName } from './core/game';
 import { TILE_FONT } from './scene/tileFont';
 
-/** Our own drawings of the 34 kinds, on a field of 60 by 80. The table and the flat tiles share them. */
+/** Our own drawings of the 34 kinds and of the three red fives after them, on a field of 60 by 80. The table and the flat tiles share them. */
 type Dot = [x: number, y: number, radius: number, color: string];
 type Rod = [x: number, y: number, color: string, tilt: number, length: number];
 const R = '#b3261e', G = '#1d6f4a', B = '#1f4f86', K = '#24231f';
@@ -50,14 +50,21 @@ const text = ({ text, y, size, color }: Letter) => `<text x="30" y="${y + size *
 export type Letter = { text: string; y: number; size: number; color: string };
 export const LETTER_FONTS = `"${TILE_FONT}", "Yu Mincho", "Hiragino Mincho ProN", serif`;
 /** What is written on a tile: characters and honors, but not circles and bamboo. White is traditionally unmarked. */
-export function letters(kind: number): Letter[] {
+export function letters(face: number): Letter[] {
+  if (face > KIND_COUNT) return [];
+  const red = face === KIND_COUNT, kind = red ? 4 : face;
   const name = tileName(kind);
-  if (kind < 9) return [{ text: kind === 4 ? '伍' : name[0]!, y: 22, size: 33, color: K }, { text: '萬', y: 58, size: 33, color: R }];
+  if (kind < 9) return [{ text: kind === 4 ? '伍' : name[0]!, y: 22, size: 33, color: red ? R : K }, { text: '萬', y: 58, size: 33, color: R }];
   if (kind < 27 || kind === 31) return [];
   return [{ text: name, y: 40, size: 49, color: kind === 32 ? G : kind === 33 ? R : K }];
 }
 
+/** The red fives are all in red, and marked with a dot in case the color cannot be told. */
+const MARK = `<circle cx="53" cy="74" r="3" fill="${R}"/>`;
 export function tileArt(kind: number): string {
+  if (kind === KIND_COUNT) return letters(kind).map(text).join('') + MARK;
+  if (kind === KIND_COUNT + 1) return DOTS[4]!.map(([x, y, r]) => dot([x, y, r, R])).join('') + MARK;
+  if (kind === KIND_COUNT + 2) return RODS[4]!.map(([x, y, , tilt, length]) => rod([x, y, R, tilt, length])).join('') + MARK;
   const n = kind % 9;
   if (kind >= 9 && kind < 18) return DOTS[n]!.map(dot).join('');
   if (kind >= 18 && kind < 27) return n === 0 ? BIRD : RODS[n]!.map(rod).join('');

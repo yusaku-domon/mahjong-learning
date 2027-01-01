@@ -73,7 +73,7 @@ describe('3D table layout', () => {
         game = game.phase === 'draw' ? draw(game) : game.phase === 'claim' ? (option && !(asked!.ron && claim(pass(game))?.ron) ? call(game, option) : pass(game)) : own ? kan(game, own) : discard(game, botThrow(game).id);
         if (game.phase !== 'finished' && move++ % 15 === 0) check(game);
       }
-      check({ ...game, result: { kind: 'draw', ready: [1, 2, 3], changes: [0, 0, 0, 0] } });
+      check({ ...game, result: { kind: 'draw', reason: 'wall', mangan: [], by: null, ready: [1, 2, 3], changes: [0, 0, 0, 0] } });
       most = Math.max(most, ...game.players.map(p => p.melds.length)); kans += game.kans;
       for (const { place, size } of meldPoses(game, 0)) expect(Math.abs(place.position[0]) + TILE[1] * size / 2).toBeLessThan(2.27);
     }
@@ -99,7 +99,7 @@ describe('3D table layout', () => {
         game = game.phase === 'discard' ? throwAs(game) : game.phase === 'claim' ? answer(game) : draw(game);
       }
       // The hands that are shown at the end lie flat.
-      check({ ...game, result: { kind: 'draw', ready: [1, 2, 3], changes: [0, 0, 0, 0] } });
+      check({ ...game, result: { kind: 'draw', reason: 'wall', mangan: [], by: null, ready: [1, 2, 3], changes: [0, 0, 0, 0] } });
     }
     expect(declared).toBeGreaterThan(20);
   });
@@ -128,7 +128,7 @@ const kept = (game: Game): Game => JSON.parse(JSON.stringify(game));
 function check(played: Game) {
   const game = kept(played);
   for (const seat of seats) expect(meldPoses(game, seat).map(t => t.id).sort()).toEqual(game.players[seat]!.melds.flatMap(m => m.tiles.map(t => t.id)).sort());
-  const all = Array.from({ length: 136 - game.wallOffset }, (_, i) => solid(`wall ${game.wallOffset + i}`, wallPose(game.wallOffset + i, opening(game.dice)), SMALL));
+  const all = Array.from({ length: 136 - game.wallOffset }, (_, i) => solid(`wall ${game.wallOffset + i}`, wallPose(game.wallOffset + i, opening(game)), SMALL));
   const gone = emptied(game).map(i => `wall ${DEAD_WALL + i}`);
   for (const name of gone) { const i = all.findIndex(s => s.name === name); if (i >= 0) all.splice(i, 1); }
   for (const seat of seats) {

@@ -141,7 +141,7 @@ describe('a kan', () => {
     expect(claim(adding)).toMatchObject({ seat: 0, ron: true, calls: [] });
     const end = ron(adding);
     expect(yaku(end)).toContain('槍槓');
-    expect(end.result).toMatchObject({ winner: 0, from: 1 });
+    expect(end.result).toMatchObject({ wins: [{ winner: 0 }], from: 1 });
     const let_go = pass(adding);
     expect([let_go.phase, let_go.turn, let_go.kans, let_go.due]).toEqual(['draw', 1, 1, true]);
     expect(isFuriten(let_go, 0)).toBe(true);
@@ -166,7 +166,8 @@ describe('a kan', () => {
     expect(ownKans({ ...game, drawnId: null })).toEqual([]);
     expect(ownKans({ ...game, live: [] })).toEqual([]);
     expect(ownKans({ ...game, kans: 4 })).toEqual([]);
-    const fifth = { ...offer(table({ 2: '555z234m678s1239p' }, '5z')), kans: 4 };
+    const four = Array.from({ length: 4 }, () => ({ type: 'closed kan', tiles: [], taken: null, from: null, added: null } as const)), game5 = offer(table({ 2: '555z234m678s1239p' }, '5z'));
+    const fifth = { ...game5, kans: 4, players: game5.players.map((p, s) => s === 0 ? { ...p, melds: four } : p) };
     expect(claim(fifth)!.calls.map(c => c.type)).toEqual(['pon']);
   });
   it('ends the first round of riichi', () => {
@@ -175,7 +176,7 @@ describe('a kan', () => {
   });
 });
 describe('the way to a yaku', () => {
-  const plan = (hand: string, seat: Seat = 1) => plans(countKinds(kinds(hand)), [], Array<number>(34).fill(4), seat).map(p => p.name + p.away);
+  const plan = (hand: string, seat: Seat = 1) => plans(countKinds(kinds(hand)), [], Array<number>(34).fill(4), [27 + seat, 27]).map(p => p.name + p.away);
   it('sees triplets that count, and pairs that can become one', () => {
     expect(plan('234m55p67s555z345p')[0]).toBe('役牌0');
     expect(plan('234m55p678s55z345p')[0]).toBe('役牌0');
@@ -215,7 +216,7 @@ describe('robots that call', () => {
         else if (tsumoScore(game)) game = tsumo(game);
         else { const option = botKan(game), t = botThrow(game); game = option ? kan(game, option) : discard(game, t.id, t.riichi); }
       }
-      if (game.result!.kind === 'win' && game.players[game.result!.winner]!.melds.length) open++;
+      if (game.result!.kind === 'win' && game.players[game.result!.wins[0]!.winner]!.melds.length) open++;
     }
     expect(open).toBeGreaterThan(5);
   });

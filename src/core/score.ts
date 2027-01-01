@@ -22,6 +22,8 @@ export type Win = Readonly<{
   robbed?: boolean;
   dora?: readonly number[];
   ura?: readonly number[];
+  /** How many red fives there are. */
+  reds?: number;
 }>;
 /** `han` is 13 for a yakuman. */
 export type Yaku = Readonly<{ name: string; reading: string; han: number }>;
@@ -166,6 +168,7 @@ export function scoreOf(win: Win): Score | null {
   const extra: Yaku[] = [], count = (kinds: readonly number[] = []) => kinds.reduce((sum, k) => sum + c[k]!, 0);
   const dora = count(win.dora), ura = win.riichi ? count(win.ura) : 0;
   if (dora) extra.push(y('ドラ', '', dora));
+  if (win.reds) extra.push(y('赤ドラ', 'アカドラ', win.reds));
   if (ura) extra.push(y('裏ドラ', 'ウラドラ', ura));
   const common = [...luck(win), ...colors(c, isClosed(win))];
   let best: Score | null = null;
@@ -199,4 +202,33 @@ export function payments(base: number, dealerWon: boolean, tsumo: boolean) {
   const up = (n: number) => Math.ceil(n / 100) * 100;
   if (!tsumo) return { ron: up(base * (dealerWon ? 6 : 4)), dealer: 0, child: 0 };
   return { ron: 0, dealer: dealerWon ? 0 : up(base * 2), child: up(base * (dealerWon ? 2 : 1)) };
+}
+export type Bill = Readonly<{
+  winner: number; dealer: number;
+  /** Who threw the tile; `null` if it was drawn. */
+  from: number | null;
+  base: number; honba: number; deposit: number;
+  /** Who gave away the set that made a yakuman certain pays for that one. */
+  liable?: number | null;
+}>;
+/** What each seat gains or pays. */
+export function settlement({ winner, dealer, from, base, honba, deposit, liable = null }: Bill): number[] {
+  const changes = [0, 0, 0, 0], won = winner === dealer;
+  const share = (base: number, honba: number) => {
+    const pay = payments(base, won, from === null);
+    for (let seat = 0; seat < 4; seat++) {
+      if (seat === winner) continue;
+      if (from === null) changes[seat]! -= (seat === dealer ? pay.dealer : pay.child) + honba * 100;
+      else if (seat === from) changes[seat]! -= pay.ron + honba * 300;
+    }
+  };
+  if (liable === null || liable === from) share(base, honba);
+  else {
+    if (base > 8000) share(base - 8000, 0);
+    const { ron } = payments(8000, won, false);
+    changes[liable]! -= (from === null ? ron : ron / 2) + honba * 300;
+    if (from !== null) changes[from]! -= ron / 2;
+  }
+  changes[winner] = deposit - changes.reduce((a, b) => a + b, 0);
+  return changes;
 }

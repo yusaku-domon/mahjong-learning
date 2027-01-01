@@ -1,4 +1,4 @@
-import { DEAD_WALL, displayHand, INDICATOR, isOpen, wallOwner, type Game, type Meld, type Seat } from '../core/game';
+import { DEAD_WALL, displayHand, INDICATOR, isOpen, wallOwner, type Game, type Meld, type Seat, type Tile } from '../core/game';
 
 export type Point = readonly [number, number, number];
 /** `lean` turns a tile around its long side: 0 stands, a negative value leans it back. */
@@ -26,7 +26,7 @@ export function atSeat(seat: Seat, x: number, y: number, z: number): Point {
   return [x * Math.cos(a) + z * Math.sin(a), y, -x * Math.sin(a) + z * Math.cos(a)];
 }
 /** The places of the wall that are passed over: from the dealer's right corner to the opening, as the dice say. */
-export const opening = (dice: Game['dice']) => ((4 - wallOwner(dice)) % 4) * 34 + (dice[0] + dice[1]) * 2;
+export const opening = (game: Pick<Game, 'dice' | 'round'>) => ((4 - wallOwner(game)) % 4) * 34 + (game.dice[0] + game.dice[1]) * 2;
 /** Slots follow the order of drawing: clockwise, and from right to left for whoever sits behind the wall. */
 export function wallPose(slot: number, start: number, shown = 1): Place {
   if (slot < 0 || slot >= 136) throw new RangeError('Invalid wall slot');
@@ -51,7 +51,7 @@ function share(game: Game, seat: Seat): { shift: number; right: number; size: nu
   return { shift: -(apart + sets * size) / 2, right: all / 2, size };
 }
 /** The tiles of the called sets of a player, with their size. Of a closed kan the outer two are turned over. */
-export function meldPoses(game: Game, seat: Seat): { id: number; kind: number | null; place: Place; size: number }[] {
+export function meldPoses(game: Game, seat: Seat): { id: number; kind: number | null; red?: true; place: Place; size: number }[] {
   const { right, size } = share(game, seat), found: ReturnType<typeof meldPoses> = [];
   let edge = right;
   for (const meld of game.players[seat]!.melds) {
@@ -62,11 +62,11 @@ export function meldPoses(game: Game, seat: Seat): { id: number; kind: number | 
     edge = x - APART.sets * size;
     row.forEach((t, i) => {
       const side = t.id === taken?.id, width = (side ? H + .004 : STEP) * size, hidden = meld.type === 'closed kan' && (i === 0 || i === 3);
-      const z = OWN_HAND.z + (side ? (H - W) / 2 * size : 0), put = (id: number, kind: number | null, y: number) => found.push({
-        id, kind, size: SMALL * size, place: { position: atSeat(seat, x + width / 2, y, z), angle: seat * TURN + (side ? TURN : 0), lean: hidden ? TURN : -TURN },
+      const z = OWN_HAND.z + (side ? (H - W) / 2 * size : 0), put = ({ id, red }: Tile, kind: number | null, y: number) => found.push({
+        id, kind, ...(red && { red }), size: SMALL * size, place: { position: atSeat(seat, x + width / 2, y, z), angle: seat * TURN + (side ? TURN : 0), lean: hidden ? TURN : -TURN },
       });
-      put(t.id, hidden ? null : t.kind, D * size / 2 + .002);
-      if (side && added) put(added.id, added.kind, D * size * 1.5 + .004);
+      put(t, hidden ? null : t.kind, D * size / 2 + .002);
+      if (side && added) put(added, added.kind, D * size * 1.5 + .004);
       x += width;
     });
   }

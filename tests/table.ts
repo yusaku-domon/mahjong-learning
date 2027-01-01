@@ -33,5 +33,5 @@ export function turn(game: Game, kind?: number, declare = false): Game {
 export const quietly = (game: Game): Game => claim(game)?.ron === false ? quietly(pass(game)) : game;
 export const k = (tile: string) => kinds(tile)[0]!;
 export const READY = '234m345p67s88s456p'; // waits for 5 and 8 of sou
-export const yaku = (game: Game) => game.result?.kind === 'win' ? game.result.score.yaku.map(y => y.name) : null;
+export const yaku = (game: Game) => game.result?.kind === 'win' ? game.result.wins[0]!.score.yaku.map(y => y.name) : null;
 

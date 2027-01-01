@@ -1,17 +1,17 @@
 import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { newGame, wallOwner } from '../src/core/game';
+import { FIRST_ROUND, newGame, wallOwner } from '../src/core/game';
 import { facing, shown } from '../src/scene/dice';
 import { atSeat, INDICATOR_SLOT, opening, wallPose } from '../src/scene/layout';
 
 const pairs = Array.from({ length: 36 }, (_, i) => [1 + i % 6, 1 + Math.floor(i / 6)] as const);
 describe('opening the wall', () => {
   it('counts the players counterclockwise from the dealer', () => {
-    expect([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(n => wallOwner([1, n - 1]))).toEqual([1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]);
+    expect([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(n => wallOwner({ dice: [1, n - 1], round: FIRST_ROUND }))).toEqual([1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]);
   });
   it('passes over as many piles as the dice say, from the right of the owner, and takes the next', () => {
     for (const dice of pairs) {
-      const total = dice[0] + dice[1], owner = wallOwner(dice), start = opening(dice);
+      const total = dice[0] + dice[1], owner = wallOwner({ dice, round: FIRST_ROUND }), start = opening({ dice, round: FIRST_ROUND });
       // Seen by the owner, x grows to the right. The first pile is at the right end.
       const pile = (n: number) => atSeat(owner, (8 - (n - 1)) * .212, 0, 1.95);
       const close = (slot: number, n: number) => { const [x, , z] = wallPose(slot, start).position, [a, , b] = pile(n); expect(x).toBeCloseTo(a, 5); expect(z).toBeCloseTo(b, 5); };
