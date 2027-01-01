@@ -35,3 +35,7 @@ npm run preview
 GitHub Actions はテストとビルドを実行します。main への更新時に GitHub Pages へ自動公開します。
 
 公開先は https://yusaku-domon.github.io/mahjong-learning/ です。
+
+## 牌の書体
+
+萬子と字牌には、Yuji Syuku を必要な文字だけに縮小した筆文字フォントを同梱しています。ライセンスは `public/fonts/OFL-YujiSyuku.txt` を参照してください。白は無地で描画します。
