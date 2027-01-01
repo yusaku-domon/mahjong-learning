@@ -78,11 +78,14 @@ export class TableScene {
     this.scene.add(this.tileRoot, this.avatars.group);
     this.avatars.group.children.forEach((p, i) => p.position.set(...atSeat((i + 1) as Seat, 0, 0, ROBOT.z)));
     this.avatars.group.position.y = ROBOT.drop;
-    this.room = new Room(this.scene);
+    this.room = new Room(this.scene, this.renderer);
     this.observer = new ResizeObserver(() => this.paint());
     this.observer.observe(canvas);
+    canvas.addEventListener('webglcontextrestored', this.restore);
     void this.materials.drawn.then(() => this.paint());
   }
+  /** A phone may take the graphics away while another app is open. */
+  private restore = () => { this.room.reflect(); this.paint(); };
   private addTile(key: string, kind: number | null, p: Pose, rim?: THREE.Material) {
     const tile = new THREE.Mesh(this.geometry, this.materials.materials(kind));
     tile.castShadow = tile.receiveShadow = true;
@@ -207,6 +210,7 @@ export class TableScene {
     this.room.dispose();
     cancelAnimationFrame(this.frame);
     this.observer.disconnect();
+    this.canvas.removeEventListener('webglcontextrestored', this.restore);
     this.avatars.dispose();
     this.outline.traverse(o => {
       if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }

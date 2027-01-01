@@ -49,11 +49,11 @@ async function drawFace(texture: THREE.CanvasTexture, kind: number): Promise<voi
 export class TileMaterials {
   private sideMap = layers();
   private maps = Array.from({ length: KIND_COUNT }, blank);
-  readonly side = new THREE.MeshStandardMaterial({ map: this.sideMap, roughness: .36 });
-  readonly back = new THREE.MeshStandardMaterial({ color: BACK, roughness: .32 });
+  readonly side = new THREE.MeshStandardMaterial({ map: this.sideMap, roughness: .24 });
+  readonly back = new THREE.MeshStandardMaterial({ color: BACK, roughness: .24 });
   /** A shell around a tile, seen from the inside, so that only a rim shows. */
   readonly latest = new THREE.MeshBasicMaterial({ color: 0xffd166, side: THREE.BackSide, toneMapped: false });
-  readonly faces = this.maps.map(map => new THREE.MeshStandardMaterial({ map, roughness: .36 }));
+  readonly faces = this.maps.map(map => new THREE.MeshStandardMaterial({ map, roughness: .24 }));
   /** The faces are plain until their drawings are there. */
   readonly drawn: Promise<unknown>;
 

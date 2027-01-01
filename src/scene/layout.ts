@@ -14,7 +14,7 @@ export const SMALL = .7;
 const W = TILE[0] * SMALL, H = TILE[1] * SMALL, D = TILE[2] * SMALL;
 /** Half the width of the console in the middle, and the frame around the cloth. */
 export const CONSOLE = .6;
-export const RIM = { inner: 2.5, outer: 2.9, top: .06 } as const;
+export const RIM = { inner: 2.5, outer: 3, top: .06 } as const;
 /** The own hand is larger than the rest, to be read and pressed on a phone. It leans back a little. */
 export const OWN_HAND = { z: 2.3, lean: -.2, spacing: .303, gap: .13 } as const;
 const OWN_HEIGHT = TILE[1] / 2 * Math.cos(OWN_HAND.lean) - TILE[2] / 2 * Math.sin(OWN_HAND.lean) + .003;
