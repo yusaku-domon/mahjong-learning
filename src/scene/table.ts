@@ -1,28 +1,30 @@
 import * as THREE from 'three';
-import { displayHand, type Game, type Seat } from '../core/game';
-import { SEATS, handPose, riverPose, wallPose, type Point } from './layout';
-import { TileMaterials, tileGeometry, TILE_SIZE } from './tiles';
+import { displayHand, doraIndicator, lastDiscard, type Game, type Seat } from '../core/game';
 import { SeatAvatars } from './avatars';
+import { atSeat, handPose, INDICATOR_SLOT, riverPose, SEATS, wallPose, type Place } from './layout';
+import { TileMaterials, tileGeometry, TILE_SIZE } from './tiles';
+import { aim, LOOK_LIMIT, ROBOT, type Margins } from './view';
 
+type Size = readonly [number, number, number];
 type Pose = { position: THREE.Vector3; rotation: THREE.Quaternion; scale: THREE.Vector3 };
-type TileGroup = THREE.Group;
-type Moving = { source: TileGroup; target: TileGroup; from: Pose; to: Pose; started: number; duration: number; resolve: (ok:boolean)=>void; reveal: boolean };
-const vec = (p: Point) => new THREE.Vector3(...p);
-const up = new THREE.Vector3(0,1,0);
-const right = new THREE.Vector3(1,0,0);
-function pose(position: Point, angle: number, flat: boolean, size: readonly [number,number,number]): Pose {
-  const rotation = new THREE.Quaternion().setFromAxisAngle(up, angle);
-  if (flat) rotation.multiply(new THREE.Quaternion().setFromAxisAngle(right, -Math.PI/2));
+export type Box = { left: number; top: number; width: number; height: number };
+type Flight = { tile: THREE.Mesh; from: Pose; to: Pose; started: number; duration: number; done: () => void };
+
+const UP = new THREE.Vector3(0, 1, 0);
+const RIGHT = new THREE.Vector3(1, 0, 0);
+const OTHER: Size = [.245, .41, .13];
+// Dimensions of a tile that lies flat, as if it stood.
+const FLAT: Size = [.215, .27, .08];
+const WALL: Size = [.193, .22, .071];
+
+function pose({ position, angle, lean }: Place, size: Size): Pose {
   return {
-    position: vec(position), rotation,
-    scale: new THREE.Vector3(size[0]/TILE_SIZE[0],size[1]/TILE_SIZE[1],size[2]/TILE_SIZE[2]),
+    position: new THREE.Vector3(...position),
+    rotation: new THREE.Quaternion().setFromAxisAngle(UP, angle).multiply(new THREE.Quaternion().setFromAxisAngle(RIGHT, lean)),
+    scale: new THREE.Vector3(size[0] / TILE_SIZE[0], size[1] / TILE_SIZE[1], size[2] / TILE_SIZE[2]),
   };
 }
-const STANDING = [.282,.47,.17] as const;
-const OTHER = [.245,.41,.13] as const;
-// Dimensions before the -90° pitch of a flat tile.
-const FLAT = [.215,.27,.08] as const;
-const WALL = [.193,.22,.071] as const;
+const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value));
 
 function noiseTexture(base: [number,number,number], wood: boolean): THREE.CanvasTexture {
   const c=document.createElement('canvas');c.width=c.height=256;
@@ -40,12 +42,6 @@ function noiseTexture(base: [number,number,number], wood: boolean): THREE.Canvas
   g.putImageData(im,0,0);
   const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
   tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.repeat.set(wood?2:7,wood?2:7);return tex;
-}
-function applyPose(g: TileGroup, p: Pose) {
-  g.position.copy(p.position);g.quaternion.copy(p.rotation);g.scale.copy(p.scale);
-}
-function capture(g: TileGroup): Pose {
-  return {position:g.position.clone(),rotation:g.quaternion.clone(),scale:g.scale.clone()};
 }
 function selectionOutline(): THREE.Group {
   const group=new THREE.Group();
@@ -70,45 +66,53 @@ function selectionOutline(): THREE.Group {
   }
   return group;
 }
+/** Draws the table. It paints only when something changed, to spare the battery. */
 export class TableScene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(65, 1, .05, 40);
+  private camera = new THREE.PerspectiveCamera(50, 2, .05, 40);
+  private tileRoot = new THREE.Group();
+  private tiles = new Map<string, THREE.Mesh>();
+  private geometry = tileGeometry();
+  private materials: TileMaterials;
   private avatars = new SeatAvatars();
   private outline = selectionOutline();
-  private tileRoot = new THREE.Group();
-  private tiles = new Map<string,TileGroup>();
-  private geometry = tileGeometry();
-  private materials = new TileMaterials();
-  private raycaster = new THREE.Raycaster();
-  private pointer = new THREE.Vector2();
-  private moving: Moving | null = null;
-  private frame = 0;
-  private observer: ResizeObserver;
   private resources: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
-  private labels: HTMLElement[];
-  private lookX = 0;
-  private lookY = 0;
-  private dirty = true;
+  private observer: ResizeObserver;
+  private flight: Flight | null = null;
+  private frame = 0;
+  private width = 0;
+  private height = 0;
+  private look = { x: 0, y: 0 };
+  /** Called after each picture, when the places on the screen may have changed. */
+  onPaint: () => void = () => {};
 
-  constructor(private canvas: HTMLCanvasElement, labels: HTMLElement[]) {
-    this.labels=labels;
-    this.renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:false, powerPreference:'high-performance'});
+  constructor(private canvas: HTMLCanvasElement, private margins: () => Margins, font: Promise<unknown>) {
+    this.materials = new TileMaterials(font);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-    this.renderer.outputColorSpace=THREE.SRGBColorSpace;
-    this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.25;
-    this.scene.background=new THREE.Color(0x182921);
-    this.scene.add(new THREE.HemisphereLight(0xd9edda,0x3b3928,2.1));
-    const sun=new THREE.DirectionalLight(0xffe5b3,3.1);
-    sun.position.set(-3.5,8,5);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
-    sun.shadow.camera.left=-5;sun.shadow.camera.right=5;sun.shadow.camera.top=5;sun.shadow.camera.bottom=-5;
-    sun.shadow.bias=-.0003;sun.shadow.normalBias=.015;this.scene.add(sun);
-    const fill=new THREE.DirectionalLight(0xb9e1db,1.0);fill.position.set(4,4,-4);this.scene.add(fill);
-    this.makeTable();this.scene.add(this.tileRoot);this.scene.add(this.avatars.group,this.outline);this.outline.visible=false;
-    this.setView(0,0);
-    this.observer=new ResizeObserver(()=>this.resize());this.observer.observe(canvas);
-    this.resize();this.frame=requestAnimationFrame(this.loop);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.25;
+    this.scene.background = new THREE.Color(0x182921);
+    this.scene.add(new THREE.HemisphereLight(0xd9edda, 0x3b3928, 2.1));
+    const sun = new THREE.DirectionalLight(0xffe5b3, 3.1);
+    sun.position.set(-3.5, 8, 5);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 });
+    sun.shadow.bias = -.0003;
+    sun.shadow.normalBias = .015;
+    const fill = new THREE.DirectionalLight(0xb9e1db, 1);
+    fill.position.set(4, 4, -4);
+    this.avatars.group.position.y = ROBOT.drop;
+    this.scene.add(sun, fill, this.tileRoot, this.avatars.group);
+    this.makeTable();
+    this.observer = new ResizeObserver(() => this.paint());
+    this.observer.observe(canvas);
+    void this.materials.drawn.then(() => this.paint());
   }
   private makeTable() {
     const felt=noiseTexture([42,107,79],false),wood=noiseTexture([119,76,43],true);
@@ -116,130 +120,153 @@ export class TableScene {
     const woodMat=new THREE.MeshStandardMaterial({map:wood,roughness:.38});
     const trim=new THREE.MeshStandardMaterial({color:0xb18a55,roughness:.34,metalness:.35});
     const center=new THREE.MeshStandardMaterial({color:0x24523d,roughness:.72});
-    const addBox=(w:number,h:number,d:number,y:number,mat:THREE.Material,r:number)=>{
+    const addBox=(w:number,h:number,d:number,y:number,mat:THREE.Material)=>{
       const geo=new THREE.BoxGeometry(w,h,d,1,1,1);
       const mesh=new THREE.Mesh(geo,mat);mesh.position.y=y;mesh.receiveShadow=true;mesh.castShadow=true;
       this.scene.add(mesh);this.resources.push(geo);return mesh;
     };
-    addBox(5.3,.22,5.3,-.23,woodMat,0);
-    addBox(5.27,.018,5.27,-.11,trim,0);
-    addBox(5.23,.085,5.23,-.065,woodMat,0);
-    addBox(4.84,.032,4.84,-.016,feltMat,0);
-    addBox(.84,.018,.84,.004,trim,0);
-    addBox(.80,.02,.80,.015,center,0);
+    addBox(5.3,.22,5.3,-.23,woodMat);
+    addBox(5.27,.018,5.27,-.11,trim);
+    addBox(5.23,.085,5.23,-.065,woodMat);
+    addBox(4.84,.032,4.84,-.016,feltMat);
+    addBox(.84,.018,.84,.004,trim);
+    addBox(.80,.02,.80,.015,center);
     // Small inset border around the playing surface.
     for (const s of [-1,1]) {
-      const a=addBox(4.78,.004,.012,.002,trim,0);a.position.z=s*2.39;
-      const b=addBox(.012,.004,4.78,.002,trim,0);b.position.x=s*2.39;
+      const a=addBox(4.78,.004,.012,.002,trim);a.position.z=s*2.39;
+      const b=addBox(.012,.004,4.78,.002,trim);b.position.x=s*2.39;
     }
     this.resources.push(felt,wood,feltMat,woodMat,trim,center);
   }
-  private resize() {
-    const w=this.canvas.clientWidth,h=this.canvas.clientHeight;
-    if(!w||!h)return;
-    this.renderer.setSize(w,h,false);this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.dirty=true;
-  }
-  setView(x:number,y:number) {
-    this.lookX=Math.max(-.25,Math.min(.25,x));this.lookY=Math.max(-.2,Math.min(.2,y));
-    this.camera.position.set(this.lookX*.5,1.72+this.lookY*.3,4.4);
-    this.camera.lookAt(this.lookX*2,.1+this.lookY*.5,-.1);
-    this.camera.updateMatrixWorld();this.dirty=true;
-  }
-  private makeTile(key:string, kind:number|null, p:Pose, ownId?:number) {
-    const g=new THREE.Group();
-    const m=new THREE.Mesh(this.geometry,this.materials.materials(kind));
-    m.castShadow=true;m.receiveShadow=true;
-    if(ownId!==undefined)m.userData.tileId=ownId;
-    g.add(m);applyPose(g,p);this.tileRoot.add(g);this.tiles.set(key,g);
-  }
-  sync(game:Game, selected:number|null) {
-    this.tileRoot.clear();this.tiles.clear();this.outline.visible=false;
-    if(selected!==null && game.players[0]!.hand.some(t=>t.id===selected)){
-      const q=handPose(game,0,selected,selected);
-      this.outline.position.set(...q.position);this.outline.visible=true;
+  private addTile(key: string, kind: number | null, p: Pose, rim?: THREE.Material) {
+    const tile = new THREE.Mesh(this.geometry, this.materials.materials(kind));
+    tile.castShadow = tile.receiveShadow = true;
+    tile.position.copy(p.position);
+    tile.quaternion.copy(p.rotation);
+    tile.scale.copy(p.scale);
+    if (rim) {
+      const shell = new THREE.Mesh(this.geometry, rim);
+      shell.scale.set(1 + .086 / p.scale.x, 1 + .057 / p.scale.y, 1.02);
+      tile.add(shell);
     }
-    for(let slot=game.wallOffset;slot<136;slot++){
-      const q=wallPose(slot),indicator=slot===122;
-      // The back is the front face of a face-down tile.
-      this.makeTile('wall-'+slot,indicator?game.dead[0]!.kind:null,pose(q.position,q.angle,true,WALL));
+    this.tileRoot.add(tile);
+    this.tiles.set(key, tile);
+  }
+  sync(game: Game, selected: number | null) {
+    this.land();
+    this.outline.removeFromParent();
+    this.tileRoot.clear();
+    this.tiles.clear();
+    for (let slot = game.wallOffset; slot < 136; slot++) {
+      this.addTile('wall-' + slot, slot === INDICATOR_SLOT ? doraIndicator(game).kind : null, pose(wallPose(slot), WALL));
     }
-    for(const seat of SEATS) {
-      for(const t of displayHand(game,seat)){
-        const q=handPose(game,seat,t.id,selected);
-        this.makeTile('hand-'+t.id,seat===0?t.kind:null,pose(q.position,q.angle,false,seat===0?STANDING:OTHER),seat===0?t.id:undefined);
+    const last = lastDiscard(game);
+    for (const seat of SEATS) {
+      for (const t of displayHand(game, seat)) {
+        const own = seat === 0;
+        this.addTile('hand-' + t.id, own ? t.kind : null, pose(handPose(game, seat, t.id, selected), own ? TILE_SIZE : OTHER),
+          undefined);
+        if (own && t.id === selected) this.tiles.get('hand-' + t.id)!.add(this.outline);
       }
-      game.players[seat]!.river.forEach((t,i)=>{
-        const q=riverPose(seat,i);
-        this.makeTile('river-'+seat+'-'+i,t.kind,pose(q.position,q.angle,true,FLAT));
-      });
+      game.players[seat]!.river.forEach((t, i) => this.addTile('river-' + t.id, t.kind, pose(riverPose(seat, i), FLAT),
+        last?.seat === seat && last.index === i ? this.materials.latest : undefined));
     }
-    this.dirty=true;
+    this.paint();
   }
-  snapshot(key:string): TileGroup | undefined {
-    return this.tiles.get(key)?.clone(true);
+  /** Where a tile is now, to let it start from there after the next `sync`. */
+  poseOf(key: string): Pose | null {
+    const tile = this.tiles.get(key);
+    return tile ? { position: tile.position.clone(), rotation: tile.quaternion.clone(), scale: tile.scale.clone() } : null;
   }
-  animate(source:TileGroup|undefined, destination:string, reveal=false): Promise<boolean> {
-    this.cancelAnimation();
-    const target=this.tiles.get(destination);
-    if(!source||!target||window.matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve(true);
-    const from=capture(source),to=capture(target),copy=target.clone(true);
-    target.visible=false;this.scene.add(source,copy);applyPose(source,from);applyPose(copy,from);
-    return new Promise(resolve=>{
-      this.moving={source,target:copy,from,to,started:performance.now(),duration:420,resolve,reveal};
-      copy.visible=!reveal;source.visible=reveal;
-      // Store the destination separately so cancellation can restore it.
-      target.visible=true;target.visible=false;
-      copy.userData.destination=target;source.userData.destination=target;
-      this.dirty=true;
+  fly(from: Pose | null, key: string, duration = 300): Promise<void> {
+    this.land();
+    const tile = this.tiles.get(key), to = this.poseOf(key);
+    if (!from || !tile || !to || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
+    return new Promise(done => {
+      this.flight = { tile, from, to, started: performance.now(), duration, done };
+      this.move(this.flight.started);
+      this.keepMoving();
     });
   }
-  cancelAnimation() {
-    if(!this.moving)return;
-    const m=this.moving;
-    const original=m.target.userData.destination as TileGroup|undefined;
-    if(original)original.visible=true;
-    this.scene.remove(m.source,m.target);this.moving=null;m.resolve(false);this.dirty=true;
+  /** Lets the robot of a seat reach out with its arm. */
+  reach(seat: Seat) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.avatars.play(seat);
+    this.keepMoving();
   }
-  playAvatar(seat:Seat){
-    if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)this.avatars.play(seat);
-  }
-  private loop = (now:number) => {
-    if(this.avatars.update(now))this.dirty=true;
-    if(this.moving) {
-      const m=this.moving,u=Math.min(1,(now-m.started)/m.duration),e=u*u*(3-2*u);
-      const p=m.from.position.clone().lerp(m.to.position,e);p.y+=Math.sin(Math.PI*u)*.23;
-      const q=m.from.rotation.clone().slerp(m.to.rotation,e),s=m.from.scale.clone().lerp(m.to.scale,e);
-      for(const g of [m.source,m.target]){g.position.copy(p);g.quaternion.copy(q);g.scale.copy(s);}
-      m.source.visible=m.reveal && u<.32;m.target.visible=!m.source.visible;
-      this.dirty=true;
-      if(u>=1){const dest=m.target.userData.destination as TileGroup|undefined;if(dest)dest.visible=true;
-        this.scene.remove(m.source,m.target);this.moving=null;m.resolve(true);}
-    }
-    if(this.dirty){this.renderer.render(this.scene,this.camera);this.positionLabels();this.dirty=false;}
-    this.frame=requestAnimationFrame(this.loop);
+  private keepMoving() { if (!this.frame) this.frame = requestAnimationFrame(this.step); }
+  private step = (now: number) => {
+    this.frame = 0;
+    const reaching = this.avatars.update(now);
+    if (this.flight) this.move(now); else if (reaching) this.paint();
+    if (this.flight || reaching) this.keepMoving();
   };
-  private positionLabels() {
-    for(let i=1;i<4;i++){
-      const seat=i as Seat, p=vec([0,0,0]);
-      const a=seat*Math.PI/2;p.set(Math.sin(a)*3.03,2.02,Math.cos(a)*3.03).project(this.camera);
-      const el=this.labels[i-1];if(!el)continue;
-      el.style.left=`${Math.max(5,Math.min(95,(p.x+1)*50))}%`;
-      el.style.top=`${Math.max(5,Math.min(95,(-p.y+1)*50))}%`;
-    }
+  private move(now: number) {
+    const f = this.flight!;
+    const u = Math.min(1, Math.max(0, (now - f.started) / f.duration)), e = u * u * (3 - 2 * u);
+    f.tile.position.lerpVectors(f.from.position, f.to.position, e);
+    f.tile.position.y += Math.sin(Math.PI * u) * .2;
+    f.tile.quaternion.slerpQuaternions(f.from.rotation, f.to.rotation, e);
+    f.tile.scale.lerpVectors(f.from.scale, f.to.scale, e);
+    if (u === 1) this.land();
+    this.paint();
   }
-  pick(clientX:number,clientY:number): number|null {
-    const r=this.canvas.getBoundingClientRect();
-    this.pointer.set((clientX-r.left)/r.width*2-1,-(clientY-r.top)/r.height*2+1);
-    this.raycaster.setFromCamera(this.pointer,this.camera);
-    const hits=this.raycaster.intersectObjects(this.tileRoot.children,true);
-    for(const h of hits)if(typeof h.object.userData.tileId==='number')return h.object.userData.tileId as number;
-    return null;
+  private land() {
+    const f = this.flight;
+    if (!f) return;
+    this.flight = null;
+    f.tile.position.copy(f.to.position);
+    f.tile.quaternion.copy(f.to.rotation);
+    f.tile.scale.copy(f.to.scale);
+    f.done();
+  }
+  /** Turns the head a little; the arguments are added to where it looks now. */
+  lookBy(x: number, y: number) {
+    this.look = { x: clamp(this.look.x + x, LOOK_LIMIT.x), y: clamp(this.look.y + y, LOOK_LIMIT.y) };
+    this.paint();
+  }
+  lookAhead() { this.look = { x: 0, y: 0 }; this.paint(); }
+  paint() {
+    const width = this.canvas.clientWidth, height = this.canvas.clientHeight;
+    if (!width || !height) return;
+    if (width !== this.width || height !== this.height) {
+      this.renderer.setSize(width, height, false);
+      this.width = width;
+      this.height = height;
+    }
+    aim(this.camera, width, height, this.margins(), this.look.x, this.look.y);
+    this.renderer.render(this.scene, this.camera);
+    this.onPaint();
+  }
+  private spot(point: THREE.Vector3): { x: number; y: number } {
+    point.project(this.camera);
+    return { x: (point.x + 1) / 2 * this.width, y: (1 - point.y) / 2 * this.height };
+  }
+  /** The box around the front of a tile, in CSS pixels of the canvas. */
+  boxOf(key: string): Box | null {
+    const tile = this.tiles.get(key);
+    if (!tile) return null;
+    tile.updateMatrixWorld();
+    const spots = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) =>
+      this.spot(new THREE.Vector3(x! * TILE_SIZE[0] / 2, y! * TILE_SIZE[1] / 2, TILE_SIZE[2] / 2).applyMatrix4(tile.matrixWorld)));
+    const left = Math.min(...spots.map(p => p.x)), top = Math.min(...spots.map(p => p.y));
+    return { left, top, width: Math.max(...spots.map(p => p.x)) - left, height: Math.max(...spots.map(p => p.y)) - top };
+  }
+  /** The place of the name: over the head of a robot at the side, on the chest of the far one. */
+  nameSpot(seat: Exclude<Seat, 0>): { x: number; y: number } {
+    return this.spot(new THREE.Vector3(...atSeat(seat, 0, seat === 2 ? .7 : ROBOT.head, ROBOT.z)));
   }
   dispose() {
-    this.cancelAnimation();cancelAnimationFrame(this.frame);this.observer.disconnect();
-    const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>();
-    this.outline.traverse(o=>{if(o instanceof THREE.Mesh){geometries.add(o.geometry);materials.add(o.material as THREE.Material);}});
-    geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());this.avatars.dispose();
-    this.geometry.dispose();this.materials.dispose();this.resources.forEach(r=>r.dispose());this.renderer.dispose();
+    this.land();
+    cancelAnimationFrame(this.frame);
+    this.observer.disconnect();
+    this.avatars.dispose();
+    this.outline.traverse(o => {
+      if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+    });
+    this.geometry.dispose();
+    this.materials.dispose();
+    this.resources.forEach(r => r.dispose());
+    this.renderer.dispose();
   }
 }

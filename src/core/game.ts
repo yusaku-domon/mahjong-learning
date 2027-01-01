@@ -30,6 +30,22 @@ export function tileReading(kind: number): string {
   const h = ['トン','ナン','シャー','ペー','ハク','ハツ','チュン'];
   return kind < 27 ? n[kind % 9]! + ['マン','ピン','ソー'][Math.floor(kind / 9)]! : h[kind - 27]!;
 }
+/** The dead wall lies next to the break: two piles for extra draws, then the indicator on top of the third. */
+export const INDICATOR = 8;
+export const doraIndicator = (game: Game): Tile => game.dead[INDICATOR]!;
+/** The dora follows its indicator: 9 goes back to 1, north to east, and red to white. */
+export function doraOf(indicator: number): number {
+  if (indicator < 0 || indicator >= KIND_COUNT) throw new RangeError('Invalid tile kind');
+  if (indicator < 27) return indicator % 9 === 8 ? indicator - 8 : indicator + 1;
+  return indicator === 30 ? 27 : indicator === 33 ? 31 : indicator + 1;
+}
+export type Discard = Readonly<{ seat: Seat; index: number }>;
+/** The discard on the table that was made last. */
+export function lastDiscard(game: Game): Discard | null {
+  const seat = ((game.turn + 3) % 4) as Seat;
+  const index = game.players[seat]!.river.length - 1;
+  return index < 0 ? null : { seat, index };
+}
 export function createTiles(): Tile[] {
   return Array.from({ length: 136 }, (_, id) => ({ id, kind: Math.floor(id / 4) }));
 }
