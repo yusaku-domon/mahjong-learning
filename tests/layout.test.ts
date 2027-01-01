@@ -1,13 +1,13 @@
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { botDiscard, discard, doraIndicator, draw, newGame, type Game, type Seat } from '../src/core/game';
-import { atSeat, CONSOLE, handPose, INDICATOR_SLOT, RIM, riverPose, SMALL, TILE, wallPose, type Place } from '../src/scene/layout';
+import { atSeat, CONSOLE, handPose, INDICATOR_SLOT, opening, RIM, riverPose, SMALL, TILE, wallPose, type Place } from '../src/scene/layout';
 import { aim, ROBOT } from '../src/scene/view';
 
 const seats: Seat[] = [0, 1, 2, 3];
 /** Turns from one place to the next, seen from above; negative is clockwise. */
 const turnBetween = (a: number, b: number) => {
-  const angle = (slot: number) => { const [x, , z] = wallPose(slot).position; return Math.atan2(x, z); };
+  const angle = (slot: number) => { const [x, , z] = wallPose(slot, 0).position; return Math.atan2(x, z); };
   return ((angle(b) - angle(a) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
 };
 
@@ -19,22 +19,22 @@ describe('3D table layout', () => {
   it('places 136 wall tiles in 68 two-high stacks', () => {
     const stacks = new Set<string>();
     for (let i = 0; i < 136; i += 2) {
-      const upper = wallPose(i), lower = wallPose(i + 1);
+      const upper = wallPose(i, 0), lower = wallPose(i + 1, 0);
       expect(upper.position[0]).toBeCloseTo(lower.position[0]);
       expect(upper.position[2]).toBeCloseTo(lower.position[2]);
       expect(upper.position[1]).toBeGreaterThan(lower.position[1]);
       stacks.add(upper.position.filter((_, j) => j !== 1).map(n => n.toFixed(3)).join(','));
     }
     expect(stacks.size).toBe(68);
-    expect(() => wallPose(136)).toThrow();
+    expect(() => wallPose(136, 0)).toThrow();
   });
   it('draws the wall clockwise all the way round', () => {
     for (let slot = 0; slot < 134; slot += 2) expect(turnBetween(slot, slot + 2)).toBeLessThan(0);
   });
   it('shows the indicator on top of the third pile from the break', () => {
     expect(Math.floor((135 - INDICATOR_SLOT) / 2)).toBe(2);
-    expect(wallPose(INDICATOR_SLOT).position[1]).toBeGreaterThan(wallPose(INDICATOR_SLOT + 1).position[1]);
-    const up = Array.from({ length: 136 }, (_, slot) => slot).filter(slot => wallPose(slot).lean < 0);
+    expect(wallPose(INDICATOR_SLOT, 0).position[1]).toBeGreaterThan(wallPose(INDICATOR_SLOT + 1, 0).position[1]);
+    const up = Array.from({ length: 136 }, (_, slot) => slot).filter(slot => wallPose(slot, 0).lean < 0);
     expect(up).toEqual([INDICATOR_SLOT]);
     const game = newGame(5);
     expect(doraIndicator(game)).toBe(game.dead[INDICATOR_SLOT - 122]);
@@ -91,7 +91,7 @@ function meet(a: Solid, b: Solid): boolean {
   return lines.every(line => Math.abs(way.dot(line)) < reach(a, line) + reach(b, line));
 }
 function check(game: Game) {
-  const all = Array.from({ length: 136 - game.wallOffset }, (_, i) => solid(`wall ${game.wallOffset + i}`, wallPose(game.wallOffset + i), SMALL));
+  const all = Array.from({ length: 136 - game.wallOffset }, (_, i) => solid(`wall ${game.wallOffset + i}`, wallPose(game.wallOffset + i, opening(game.dice)), SMALL));
   for (const seat of seats) {
     for (const t of game.players[seat]!.hand) all.push(solid(`hand ${seat} ${t.id}`, handPose(game, seat, t.id), seat === 0 ? 1 : SMALL));
     game.players[seat]!.river.forEach((t, i) => all.push(solid(`river ${seat} ${i}`, riverPose(seat, i, t.id), SMALL)));

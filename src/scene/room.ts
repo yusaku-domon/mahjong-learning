@@ -121,7 +121,7 @@ export class Room {
     this.scene.environment = this.mirror.texture;
   }
   /** Writes the round, the tiles left, and each player's wind and points. */
-  show(game: Game) {
+  show(game: Game, dealing = false) {
     const g = this.screen.getContext('2d')!, over = game.phase === 'finished';
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = '#070b0a'; g.fillRect(0, 0, 1024, 1024);
@@ -130,9 +130,9 @@ export class Room {
     // Seen from the seat the plate is flat, so what faces the seat is written tall.
     g.setTransform(1, 0, 0, 1.45, 512, 512);
     g.fillStyle = '#f2ead6'; g.font = `700 150px ${sans}`; g.fillText('東1局', 0, -58);
-    g.fillStyle = '#9fd8bd'; g.font = `600 104px ${sans}`; g.fillText(`残り ${game.live.length}`, 0, 84);
+    g.fillStyle = '#9fd8bd'; g.font = `600 104px ${sans}`; g.fillText(dealing ? '配牌' : `残り ${game.live.length}`, 0, 84);
     for (const seat of SEATS) {
-      const on = !over && game.turn === seat, tall = seat % 2 === 0 ? 1.3 : 1;
+      const on = !over && !dealing && game.turn === seat, tall = seat % 2 === 0 ? 1.3 : 1;
       g.setTransform(1, 0, 0, 1, 512, 512); g.rotate(-seat * Math.PI / 2);
       g.fillStyle = on ? '#ffb84d' : '#26332d'; g.beginPath(); g.roundRect(-330, 470, 660, 24, 12); g.fill();
       g.translate(0, 388); g.scale(1, tall);
