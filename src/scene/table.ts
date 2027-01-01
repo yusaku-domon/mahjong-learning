@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { displayHand, doraIndicator, lastDiscard, type Game, type Seat, type Tile } from '../core/game';
+import { displayHand, doraIndicator, isOpen, lastDiscard, type Game, type Seat, type Tile } from '../core/game';
 import { SeatAvatars } from './avatars';
 import { atSeat, handPose, INDICATOR_SLOT, opening, riverPose, SEATS, SMALL, TILE, wallPose, type Place } from './layout';
 import { DicePair, ROLL_MS } from './dice';
@@ -65,6 +65,7 @@ export class TableScene {
   private dice = new DicePair();
   private roll: { started: number; done: () => void } | null = null;
   private rolled: Game['dice'] = [1, 1];
+  private raised: { tile: THREE.Mesh; y: number; scale: number } | null = null;
   private frame = 0;
   private width = 0;
   private height = 0;
@@ -112,15 +113,17 @@ export class TableScene {
     this.clear();
     this.dice.group.visible = true;
     this.dice.at(this.rolled = game.dice, 1);
-    const start = opening(game.dice);
+    const start = opening(game.dice), chosen = game.players[0]!.hand.find(t => t.id === selected)?.kind, dora = doraIndicator(game).kind;
+    const alike = (kind: number) => kind === chosen ? this.materials.alike : undefined;
     for (let slot = game.wallOffset; slot < 136; slot++) {
-      this.addTile('wall-' + slot, slot === INDICATOR_SLOT ? doraIndicator(game).kind : null, pose(wallPose(slot, start), SMALL));
+      const up = slot === INDICATOR_SLOT;
+      this.addTile('wall-' + slot, up ? dora : null, pose(wallPose(slot, start), SMALL), up ? alike(dora) : undefined);
     }
     const last = lastDiscard(game);
     for (const seat of SEATS) {
       for (const t of displayHand(game, seat)) {
         const own = seat === 0, key = 'hand-' + t.id;
-        this.addTile(key, own ? t.kind : null, pose(handPose(game, seat, t.id, selected), own ? 1 : SMALL));
+        this.addTile(key, own || isOpen(game, seat) ? t.kind : null, pose(handPose(game, seat, t.id, selected), own ? 1 : SMALL));
         if (own && t.id === selected) this.tiles.get(key)!.add(this.outline);
         // The tiles of a hand close the gap, or rise when they are chosen.
         const from = before.get(key), to = this.poseOf(key)!;
@@ -130,8 +133,9 @@ export class TableScene {
           void this.fly(from, key, far ? { duration: 340, arc: way < 0 ? .46 : .02 } : { duration: 130, arc: 0 });
         }
       }
-      game.players[seat]!.river.forEach((t, i) => this.addTile('river-' + t.id, t.kind, pose(riverPose(seat, i, t.id), SMALL),
-        last?.seat === seat && last.index === i ? this.materials.latest : undefined));
+      const { river, riichi } = game.players[seat]!;
+      river.forEach((t, i) => this.addTile('river-' + t.id, t.kind, pose(riverPose(seat, i, t.id, riichi?.at), SMALL),
+        alike(t.kind) ?? (last?.seat === seat && last.index === i ? this.materials.latest : undefined)));
     }
     this.paint();
   }
@@ -187,11 +191,21 @@ export class TableScene {
       return this.fly(from, 'hand-' + t.id, { duration: 250, delay: Math.floor(i / 2) * 25, arc: .3 });
     }));
   }
+  /** Lifts a tile of the own hand with the finger, which has moved up by so many pixels. */
+  raise(key: string, pixels: number) {
+    this.land();
+    const tile = this.tiles.get(key), box = this.boxOf(key);
+    if (!tile || !box) return;
+    const from = this.raised?.tile === tile ? this.raised : this.raised = { tile, y: tile.position.y, scale: TILE[1] / box.height };
+    tile.position.y = from.y + Math.max(0, Math.min(.5, pixels * from.scale));
+    this.paint();
+  }
   /** Where a tile is now, to let it start from there after the next `sync`. */
   poseOf(key: string): Pose | null {
     const tile = this.tiles.get(key);
     return tile ? { position: tile.position.clone(), rotation: tile.quaternion.clone(), scale: tile.scale.clone() } : null;
   }
+  get moving(): boolean { return this.flights.size > 0; }
   /** Moves a tile to where it was put, from another place. */
   fly(from: Pose | null, key: string, { delay = 0, duration = 300, arc = .2 }: Move = {}): Promise<void> {
     const tile = this.tiles.get(key);

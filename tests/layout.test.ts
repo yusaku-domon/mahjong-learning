@@ -1,6 +1,7 @@
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { botDiscard, discard, doraIndicator, draw, newGame, type Game, type Seat } from '../src/core/game';
+import { botThrow } from '../src/core/bot';
+import { discard, doraIndicator, draw, newGame, pass, type Game, type Seat } from '../src/core/game';
 import { atSeat, CONSOLE, handPose, INDICATOR_SLOT, opening, RIM, riverPose, SMALL, TILE, wallPose, type Place } from '../src/scene/layout';
 import { aim, ROBOT } from '../src/scene/view';
 
@@ -63,17 +64,23 @@ describe('3D table layout', () => {
     expect(Math.max(...angles.map(Math.abs))).toBeLessThan(.02);
   });
   it('lets no tile run into another, the console, the rim or the cloth in whole games', () => {
-    for (const seed of [2027, 5]) {
+    let declared = 0;
+    for (const seed of [2027, 5, 8, 11, 12]) {
       let game = draw(newGame(seed, seed === 2027));
       for (let move = 0; game.phase !== 'finished'; move++) {
         // A draw and a discard of each seat in turn, and the last tiles of the wall.
         if (move % 10 < 2 || game.live.length < 2) check(game);
-        game = game.phase === 'discard' ? discard(game, botDiscard(game)) : draw(game);
+        if (game.players.some(p => p.riichi)) declared++;
+        game = game.phase === 'discard' ? throwAs(game) : game.phase === 'claim' ? pass(game) : draw(game);
       }
+      // The hands that are shown at the end lie flat.
+      check({ ...game, result: { kind: 'draw', ready: [1, 2, 3], changes: [0, 0, 0, 0] } });
     }
+    expect(declared).toBeGreaterThan(20);
   });
 });
 
+const throwAs = (game: Game) => { const { id, riichi } = botThrow(game); return discard(game, id, riichi); };
 /** A tile as a box, pulled in by a hair, as neighbors stand close. */
 type Solid = { name: string; center: Vector3; axes: Vector3[]; half: number[] };
 function solid(name: string, { position, angle, lean }: Place, scale: number): Solid {
@@ -94,13 +101,14 @@ function check(game: Game) {
   const all = Array.from({ length: 136 - game.wallOffset }, (_, i) => solid(`wall ${game.wallOffset + i}`, wallPose(game.wallOffset + i, opening(game.dice)), SMALL));
   for (const seat of seats) {
     for (const t of game.players[seat]!.hand) all.push(solid(`hand ${seat} ${t.id}`, handPose(game, seat, t.id), seat === 0 ? 1 : SMALL));
-    game.players[seat]!.river.forEach((t, i) => all.push(solid(`river ${seat} ${i}`, riverPose(seat, i, t.id), SMALL)));
+    game.players[seat]!.river.forEach((t, i) => all.push(solid(`river ${seat} ${i}`, riverPose(seat, i, t.id, game.players[seat]!.riichi?.at), SMALL)));
   }
   const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1);
   const wrong: string[] = [];
   all.forEach((a, i) => {
     const x = Math.abs(a.center.x), z = Math.abs(a.center.z);
     if (a.center.y - reach(a, Y) < -.001) wrong.push(a.name + ' in the cloth');
+    if (!a.name.startsWith('wall') && a.center.y - reach(a, Y) > .01) wrong.push(a.name + ' over the cloth');
     if (Math.max(x + reach(a, X), z + reach(a, Z)) > RIM.inner) wrong.push(a.name + ' in the rim');
     if (Math.max(x - reach(a, X), z - reach(a, Z)) < CONSOLE) wrong.push(a.name + ' in the console');
     for (const b of all.slice(i + 1)) if (a.center.distanceTo(b.center) < .6 && meet(a, b)) wrong.push(a.name + ' in ' + b.name);

@@ -53,6 +53,8 @@ export class TileMaterials {
   readonly back = new THREE.MeshStandardMaterial({ color: BACK, roughness: .24 });
   /** A shell around a tile, seen from the inside, so that only a rim shows. */
   readonly latest = new THREE.MeshBasicMaterial({ color: 0xffd166, side: THREE.BackSide, toneMapped: false });
+  /** The same rim for the tiles that are like the chosen one. */
+  readonly alike = new THREE.MeshBasicMaterial({ color: 0x00d9ff, side: THREE.BackSide, toneMapped: false });
   readonly faces = this.maps.map(map => new THREE.MeshStandardMaterial({ map, roughness: .24 }));
   /** The faces are plain until their drawings are there. */
   readonly drawn: Promise<unknown>;
@@ -64,7 +66,7 @@ export class TileMaterials {
     return [this.side, kind === null ? this.back : this.faces[kind]!, this.back];
   }
   dispose() {
-    for (const thing of [this.side, this.back, this.latest, this.sideMap, ...this.faces, ...this.maps]) thing.dispose();
+    for (const thing of [this.side, this.back, this.latest, this.alike, this.sideMap, ...this.faces, ...this.maps]) thing.dispose();
   }
 }
 /** The four sides share one material, which needs half the drawing work of six. */

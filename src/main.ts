@@ -1,6 +1,8 @@
 import './style.css';
-import { displayHand, doraIndicator, doraOf, wallOwner, KIND_COUNT, SEAT_NAMES, tileName, tileReading, type Seat } from './core/game';
-import { Practice } from './core/practice';
+import { displayHand, doraIndicator, doraOf, isFuriten, lastDiscard, waitsOf, wallOwner, KIND_COUNT, SEAT_NAMES, tileName, tileReading, type Seat } from './core/game';
+import { Practice, type Wait } from './core/practice';
+import { ending, resultPanel } from './result';
+import { load, save } from './store';
 import { mountScorePreview, SCORE_PANEL } from './scorePreview';
 import { TableScene } from './scene/table';
 import { loadTileFont } from './scene/tileFont';
@@ -33,11 +35,20 @@ find('#app').innerHTML = `
   <p class="turn-device">横長の画面で使います。<br>iPhoneは横に、Macは窓を横に広げてください。</p>`;
 const stage = find<HTMLElement>('#stage'), over = find<HTMLElement>('#over');
 
-let practice = new Practice(LESSON_SEED, true);
-let panel: 'rivers' | 'deal' | null = null;
+const kept = load();
+let practice = kept ? Practice.resume(kept) : new Practice(LESSON_SEED, true);
+let panel: 'rivers' | 'deal' | 'result' | null = null;
+/** What a player calls out. */
+let shout: { seat: Seat; text: string } | null = null;
 let showReadings = true;
 /** Grows with each jump, so that moves that were under way stop. */
 let run = 0;
+/** The run in which tiles are on their way. What can be called is shown once they lie still. */
+let moving = 0;
+/** What can be called, and since when. */
+let offered = { calls: '', since: 0 };
+/** A button that comes up under a finger on its way down is not meant, in ms. */
+const TOO_SOON = 300;
 /** What is said while the tiles are dealt. */
 let dealing: string | null = null;
 let doraHidden = false;
@@ -54,14 +65,29 @@ try {
   scene.onPaint = place;
 } catch { scene = null; }
 
-const news = (text: string) => { find('#news').textContent = text; };
+/** For a screen reader, tiles are told by their names. */
+const news = (html: string) => {
+  find('#news').textContent = html.replace(/<span class="tile[^>]*aria-label="([^"]*)".*?<\/span>/g, '$1').replace(/<[^>]*>/g, ' ');
+};
+const waitList = (waits: readonly Wait[]) => waits.length < 4 ? waits.map(({ kind, left }) => `${tile(kind)}残り${left}枚`).join(' ')
+  : `<span class="many">${waits.map(({ kind }) => tile(kind)).join('')}</span>合わせて残り${waits.reduce((sum, { left }) => sum + left, 0)}枚`;
 function message(): string {
   const { game, chosen } = practice;
   if (dealing !== null) return dealing;
-  if (practice.finished) return '山がなくなりました。練習は終わりです。';
-  if (!practice.canAct) return `${SEAT_NAMES[game.turn]}の番です。`;
-  if (chosen) return `<b>${title(chosen.kind)}</b> もう一度押すと捨てます。`;
+  if (practice.finished) return `${ending(game)}卓を押すと結果が出ます。`;
+  if (practice.canRon) {
+    const { seat, index } = lastDiscard(game)!;
+    return `${SEAT_NAMES[seat]}の${title(game.players[seat]!.river[index]!.kind)}でロンできます。`;
+  }
+  if (!practice.canAct) return practice.inRiichi && game.turn === 0 ? 'リーチ中は、引いた牌をそのまま捨てます。' : `${SEAT_NAMES[game.turn]}の番です。`;
   const drawn = game.players[0]!.hand.find(t => t.id === game.drawnId)!;
+  if (chosen) {
+    const { away, waits, furiten } = practice.outlook(chosen.id);
+    return `<b>${title(chosen.kind)}</b> もう一度押すと${practice.declaring ? 'リーチします' : '捨てます'}。<br>${away > 0 ? `切ると、聴牌まであと${away}枚です。`
+      : `切ると聴牌。待ちは ${waits.length < 4 ? waitList(waits) : `${waits.length}種、合わせて残り${waits.reduce((sum, { left }) => sum + left, 0)}枚`}${furiten ? ' <em>フリテン</em>' : ''}`}`;
+  }
+  if (practice.canTsumo) return `${title(drawn.kind)}で和了できます。`;
+  if (practice.declaring) return 'リーチです。明るい牌から、捨てる牌を選んでください。';
   return `${title(drawn.kind)}を引きました。捨てる牌を選んでください。`;
 }
 function riversPanel(): string {
@@ -69,11 +95,24 @@ function riversPanel(): string {
   const last = (turn + 3) % 4;
   return `<section class="panel rivers-panel" aria-label="捨て牌"><header><h2>捨て牌</h2><button class="plain" data-action="rivers" data-key="close">閉じる</button></header>
     <div class="four">${[3, 2, 1, 0].map(seat => { const river = players[seat]!.river;
-      return `<div><h3>${SEAT_NAMES[seat]}</h3><div class="row">${river.map((t, i) => tile(t.kind, seat === last && i === river.length - 1)).join('') || 'まだありません。'}</div></div>`; }).join('')}</div></section>`;
+      return `<div><h3>${SEAT_NAMES[seat]}${players[seat]!.riichi ? `　リーチ（${players[seat]!.riichi!.at + 1}枚目）` : ''}</h3><div class="row">${river.map((t, i) => tile(t.kind, seat === last && i === river.length - 1)).join('') || 'まだありません。'}</div></div>`; }).join('')}</div></section>`;
 }
 function dealPanel(): string {
-  return `<section class="panel deal-panel" aria-label="配り直す"><header><h2>${practice.finished ? '練習が終わりました' : '配り直す'}</h2><button class="plain" data-action="deal" data-key="close">閉じる</button></header>
+  return `<section class="panel deal-panel" aria-label="配り直す"><header><h2>配り直す</h2><button class="plain" data-action="deal" data-key="close">閉じる</button></header>
     <p>練習用は、最初の手牌が毎回同じです。</p><div class="row"><button class="plain strong" data-action="lesson" data-key="lesson">練習用の配牌</button><button class="plain" data-action="random" data-key="random">ランダムな配牌</button></div></section>`;
+}
+/** What can be called now, over the right thumb. */
+function calls(): string {
+  const call = (name: string, label: string, state = '') => `<button class="call ${name}" data-action="${name}" data-key="${name}" ${state}>${label}</button>`;
+  if (dealing !== null || panel || score.open || shout || moving === run) return '';
+  if (practice.canRon) return call('pass', '見送る') + call('win', 'ロン');
+  if (practice.canTsumo) return call('win', 'ツモ');
+  return practice.riichiChoices.length ? call('riichi', practice.declaring ? 'やめる' : 'リーチ', `aria-pressed="${practice.declaring}"`) : '';
+}
+function waiting(): string {
+  const waits = dealing === null && !practice.finished ? waitsOf(practice.game, 0) : [];
+  if (!waits.length) return '';
+  return `<p class="waiting">待ち ${waitList(practice.count(waits))}${isFuriten(practice.game, 0) ? ' <em>フリテン</em>' : ''}</p>`;
 }
 function render() {
   const { game, canAct, selected } = practice;
@@ -82,16 +121,19 @@ function render() {
   // The console on the table shows these, but only as a picture.
   const inConsole = scene ? ' class="unseen"' : '';
   over.innerHTML = `
-    <button class="felt" data-action="felt" data-key="felt" aria-label="${canAct || practice.finished ? '捨て牌を大きく見る' : dealing === null ? '自分の番まで早送り' : '配り終わるまで早送り'}"></button>
+    <button class="felt" data-action="felt" data-key="felt" aria-label="${practice.finished ? '結果を見る' : canAct || practice.canRon ? '捨て牌を大きく見る' : dealing === null ? '自分の番まで早送り' : '配り終わるまで早送り'}"></button>
     <p class="message" ${panel || score.open ? 'hidden' : ''}><span>${message()}</span></p>
     ${scene ? ([1, 2, 3] as const).map(seat => `<span class="name${score.open ? ' scored' : game.turn === seat && !practice.finished ? ' on' : ''}" data-seat="${seat}">${score.open ? score.badge(seat) : SEAT_NAMES[seat]}</span>`).join('') : '<p class="no-scene">3Dを表示できません。下の手牌で操作できます。</p>'}
     <div class="hand${scene ? '' : ' flat'}" ${dealing === null ? '' : 'hidden'} role="group" aria-label="手牌">${displayHand(game, 0).map(t => {
       const reading = tileReading(t.kind), drawn = t.id === game.drawnId;
-      return `<button class="held${drawn ? ' drawn' : ''}" data-action="tile" data-id="${t.id}" data-key="tile-${t.id}" aria-pressed="${t.id === selected}" aria-label="${tileName(t.kind)}、${reading}${drawn ? '、引いた牌' : ''}" ${canAct ? '' : 'disabled'}>${scene ? '' : tile(t.kind)}<small${reading.length > 4 ? ' class="long"' : ''}>${reading}</small></button>`;
+      return `<button class="held${drawn ? ' drawn' : ''}${practice.declaring && !practice.allows(t.id) ? ' off' : ''}" data-action="tile" data-id="${t.id}" data-key="tile-${t.id}" aria-pressed="${t.id === selected}" aria-label="${tileName(t.kind)}、${reading}${drawn ? '、引いた牌' : ''}" ${practice.allows(t.id) ? '' : 'disabled'}>${scene ? '' : tile(t.kind)}<small${reading.length > 4 ? ' class="long"' : ''}>${reading}</small></button>`;
     }).join('')}</div>
+    ${panel || score.open ? '' : waiting()}<div class="calls">${calls()}</div>${shout ? `<p class="shout" data-seat="${shout.seat}">${shout.text}</p>` : ''}
     <div class="rail left"><div class="info${doraHidden ? ' secret' : ''}"><span${inConsole}>東1局</span><span${inConsole}>残り${game.live.length}枚</span><span>ドラ表示牌</span>${tile(indicator)}<span>ドラは${tileName(doraOf(indicator))}</span></div>${action('deal', '配り直す', `aria-expanded="${panel === 'deal'}"`)}${action('score', '点数', `aria-expanded="${score.open}"`)}</div>
     <div class="rail right">${action('throw', '捨てる', canAct && selected !== null ? '' : 'disabled')}${action('rivers', '捨て牌', `aria-expanded="${panel === 'rivers'}"`)}${action('undo', '戻す', practice.canUndo ? '' : 'disabled')}${action('reading', '読み', `aria-pressed="${showReadings}"`)}</div>
-    ${panel === 'rivers' ? riversPanel() : panel === 'deal' ? dealPanel() : ''}`;
+    ${panel === 'rivers' ? riversPanel() : panel === 'deal' ? dealPanel() : panel === 'result' ? resultPanel(game, tile) : ''}`;
+  const now = [...over.querySelectorAll<HTMLElement>('.call')].map(call => call.dataset.action).join();
+  if (now !== offered.calls) offered = { calls: now, since: performance.now() };
   if (focused) over.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus({ preventScroll: true });
   // While the tiles are dealt, the table runs by itself.
   if (dealing !== null) { place(); return; }
@@ -111,6 +153,18 @@ function place() {
     const box = scene!.boxOf('hand-' + button.dataset.id);
     if (box) for (const side of ['left', 'top', 'width', 'height'] as const) button.style[side] = box[side] + 'px';
   });
+  // Over the hand, and a tile that is lifted does not take them along.
+  const boxes = displayHand(practice.game, 0).flatMap(t => scene!.boxOf('hand-' + t.id) ?? []), above = stage.clientHeight - Math.max(...boxes.map(b => b.top));
+  const calls = over.querySelector<HTMLElement>('.calls'), wait = over.querySelector<HTMLElement>('.waiting');
+  if (calls) calls.style.bottom = above + stage.clientHeight * .06 + 'px';
+  if (wait) { wait.style.left = boxes[0]!.left + 'px'; wait.style.bottom = above + stage.clientHeight * .02 + 6 + 'px'; }
+  const call = over.querySelector<HTMLElement>('.shout');
+  if (call) {
+    const seat = Number(call.dataset.seat) as Seat, spot = seat === 0 ? { x: stage.clientWidth / 2, y: stage.clientHeight * .6 } : scene.nameSpot(seat);
+    const room = call.offsetWidth / 2 + 8, [from, to] = (['left', 'right'] as const).map(side => over.querySelector<HTMLElement>('.rail.' + side)!.offsetWidth);
+    call.style.left = Math.max(from! + room, Math.min(stage.clientWidth - to! - room, spot.x)) + 'px';
+    call.style.top = Math.max(70, spot.y + (seat === 0 ? 0 : 46)) + 'px';
+  }
   const free = score.open ? find<HTMLElement>('#score-panel').offsetTop - 2 : Infinity;
   over.querySelectorAll<HTMLElement>('.name').forEach(label => {
     const seat = Number(label.dataset.seat) as Exclude<Seat, 0>, { x, y } = scene!.nameSpot(seat);
@@ -122,26 +176,52 @@ function place() {
 /** How a discard is put down. */
 const PUT_DOWN = { duration: 260, arc: .26 };
 const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
+/** Shows what a player calls out for a moment. */
+async function callOut(seat: Seat, text: string, ms: number) {
+  const said = shout = { seat, text };
+  render();
+  news(`${SEAT_NAMES[seat]}、${text}`);
+  await pause(ms);
+  if (shout === said) shout = null;
+}
+/** Lets the last move be seen, and then shows the result. */
+async function end(token: number) {
+  const { result } = practice.game;
+  if (result?.kind === 'win') await callOut(result.winner, result.from === null ? 'ツモ' : 'ロン', 1300); else await pause(900);
+  if (token !== run) return;
+  panel = 'result';
+  render();
+}
 /** Plays the others, one move after the other, until the learner can choose. */
 async function play(token: number) {
-  while (token === run && !practice.canAct && !practice.finished) {
+  moving = token;
+  while (token === run && !practice.canAct && !practice.canRon && !practice.finished) {
     const before = practice.game, draws = before.phase === 'draw';
+    // After riichi the own tile goes by itself, but not before it was seen.
+    if (before.phase === 'discard' && before.turn === 0) { await pause(420); if (token !== run) return; }
     if (draws && before.turn !== 0) scene?.reach(before.turn);
     const from = draws ? scene?.poseOf('wall-' + before.wallOffset) : null;
     const hands = draws ? null : new Map(before.players[before.turn]!.hand.map(t => [t.id, scene?.poseOf('hand-' + t.id) ?? null]));
     practice.advance();
-    const { game } = practice;
-    if (practice.finished) panel = 'deal';
+    const { game } = practice, declared = !draws && !practice.finished && game.players[before.turn]!.riichi?.at === before.players[before.turn]!.river.length;
+    if (declared) shout = { seat: before.turn, text: 'リーチ' };
     render();
+    if (practice.finished) break;
     if (draws) {
       await scene?.fly(from ?? null, 'hand-' + game.drawnId);
+      // A tile that is pressed on its way goes on from there.
+      while (token === run && scene?.moving) await pause(40);
       if (token === run && !practice.canAct && !practice.finished) await pause(90);
     } else {
       const thrown = game.players[before.turn]!.river.at(-1)!;
-      await Promise.all([scene?.fly(hands!.get(thrown.id) ?? null, 'river-' + thrown.id, PUT_DOWN), pause(400)]);
+      await Promise.all([scene?.fly(hands!.get(thrown.id) ?? null, 'river-' + thrown.id, PUT_DOWN), pause(declared ? 1000 : 400)]);
+      if (declared) { shout = null; if (token === run) render(); }
     }
   }
-  if (token === run) news(message().replace(/<[^>]*>/g, ''));
+  if (token !== run) return;
+  moving = 0;
+  save(practice.saved);
+  if (practice.finished) await end(token); else { render(); news(message()); }
 }
 /** The same shape of window in which the style sheet hides the table. */
 const upright = window.matchMedia('(max-aspect-ratio: 5/4)');
@@ -209,23 +289,29 @@ async function deal(token: number) {
 async function throwChosen() {
   const chosen = practice.chosen;
   if (!chosen) return;
-  const from = scene?.poseOf('hand-' + chosen.id) ?? null;
+  const from = scene?.poseOf('hand-' + chosen.id) ?? null, declares = practice.declaring;
   if (!practice.throwChosen()) return;
   const token = ++run;
   panel = null;
+  shout = declares ? { seat: 0, text: 'リーチ' } : null;
+  save(practice.saved);
   render();
-  news(`${title(chosen.kind)}を捨てました。`);
-  await Promise.all([scene?.fly(from, 'river-' + chosen.id, PUT_DOWN), pause(400)]);
-  if (token === run) await play(token);
+  news(`${title(chosen.kind)}を捨て${declares ? 'てリーチし' : ''}ました。`);
+  await Promise.all([scene?.fly(from, 'river-' + chosen.id, PUT_DOWN), pause(declares ? 900 : 400)]);
+  if (token !== run) return;
+  shout = null;
+  await play(token);
 }
 function endDeal() {
   dealing = null;
   doraHidden = false;
   render();
 }
-function start(lesson: boolean) {
-  practice = new Practice(lesson ? LESSON_SEED : crypto.getRandomValues(new Uint32Array(1))[0]!, lesson);
+function start(lesson: boolean, seed = lesson ? LESSON_SEED : crypto.getRandomValues(new Uint32Array(1))[0]!) {
+  practice = new Practice(seed, lesson);
+  save(practice.saved);
   panel = null;
+  shout = null;
   scene?.lookAhead();
   const token = ++run;
   void deal(token).then(() => {
@@ -239,65 +325,129 @@ const actions: Record<string, (button: HTMLElement) => void> = {
     if (practice.press(Number(button.dataset.id)) === 'throw') void throwChosen(); else render();
   },
   throw() { void throwChosen(); },
+  riichi() { practice.declare(); render(); news(message()); },
+  win() {
+    if (!practice.win()) return;
+    const token = ++run;
+    save(practice.saved);
+    void end(token);
+  },
+  pass() {
+    if (!practice.pass()) return;
+    save(practice.saved);
+    render();
+    void play(++run);
+  },
+  result() { score.close(); panel = panel === 'result' ? null : 'result'; render(); },
+  again() { start(practice.lesson, practice.seed); },
   score() { panel = null; score.toggle(); },
   felt() {
     if (score.open) { score.close(); return; }
     if (panel) panel = null;
     else if (dealing !== null) { endDeal(); void play(++run); return; }
-    else if (practice.canAct || practice.finished) panel = 'rivers';
+    else if (practice.finished) { run++; shout = null; panel = 'result'; }
+    else if (practice.canAct || practice.canRon) panel = 'rivers';
     else {
-      run++;
+      const token = ++run;
+      shout = null;
       practice.skip();
-      if (practice.finished) panel = 'deal';
-      news(message().replace(/<[^>]*>/g, ''));
+      save(practice.saved);
+      if (practice.finished) { void end(token); return; }
+      news(message());
     }
     render();
   },
   rivers() { score.close(); panel = panel === 'rivers' ? null : 'rivers'; render(); },
   deal() { score.close(); panel = panel === 'deal' ? null : 'deal'; render(); },
   reading() { showReadings = !showReadings; render(); },
-  undo() { if (practice.undo()) { run++; panel = null; render(); } },
+  undo() { if (practice.undo()) { run++; panel = null; shout = null; save(practice.saved); render(); } },
   lesson() { start(true); },
   random() { start(false); },
 };
 
 let drag: { x: number; y: number; moved: boolean } | null = null;
 let dragged = false;
-over.addEventListener('click', event => {
-  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-action]');
-  if (dragged) { dragged = false; return; }
+/** A finger on a tile of the hand, and how far it has moved up. */
+let flick: { id: number; y: number; up: number } | null = null;
+const FLICK = 34;
+/** The button under the finger. Browsers send no click if the page is drawn anew before the finger is lifted. */
+let pressed: HTMLButtonElement | null = null;
+/** That press was answered already, in case a browser does send a click. */
+let answered = false;
+const buttonAt = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLButtonElement>('[data-action]') : null;
+function act(button: HTMLButtonElement | null) {
+  if (button?.classList.contains('call') && performance.now() - offered.since < TOO_SOON) return;
   if (button && !button.disabled) actions[button.dataset.action!]?.(button);
+}
+over.addEventListener('click', event => {
+  if (dragged) { dragged = false; return; }
+  if (!answered) act(buttonAt(event.target));
 });
 over.addEventListener('pointerdown', event => {
-  dragged = false;
+  dragged = answered = false;
+  pressed = event.isPrimary ? buttonAt(event.target) : null;
   if ((event.target as HTMLElement).closest('.felt')) drag = { x: event.clientX, y: event.clientY, moved: false };
+  const held = (event.target as HTMLElement).closest<HTMLButtonElement>('.held:not(:disabled)');
+  if (held && event.isPrimary) flick = { id: Number(held.dataset.id), y: event.clientY, up: 0 };
 });
 window.addEventListener('pointermove', event => {
+  if (flick && event.isPrimary) {
+    flick.up = flick.y - event.clientY;
+    if (flick.up > 6) dragged = true;
+    if (dragged) scene?.raise('hand-' + flick.id, flick.up);
+    return;
+  }
   if (!drag) return;
   const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
   if (!drag.moved && Math.hypot(dx, dy) < 6) return;
   drag = { x: event.clientX, y: event.clientY, moved: true };
   scene?.lookBy(-dx * .0015, dy * .0015);
 });
-window.addEventListener('pointerup', () => {
+/** A tile that is pushed up far enough is thrown, and otherwise goes back. */
+function letGo(thrown: boolean) {
+  const { id, up } = flick!;
+  flick = null;
+  if (!dragged) return;
+  setTimeout(() => { dragged = false; });
+  if (thrown && up > FLICK && practice.allows(id)) { practice.selected = id; void throwChosen(); } else render();
+}
+window.addEventListener('pointerup', event => {
+  const before = pressed, moved = dragged || drag?.moved;
+  pressed = null;
+  if (before && !before.isConnected && !moved) {
+    // The same button in the new page, if it still means the same.
+    const button = buttonAt(document.elementFromPoint(event.clientX, event.clientY));
+    flick = drag = null;
+    answered = true;
+    setTimeout(() => { answered = false; }, 400);
+    if (button?.dataset.key === before.dataset.key && button?.ariaLabel === before.ariaLabel) act(button!);
+    return;
+  }
+  if (flick) { letGo(true); return; }
   dragged = drag?.moved ?? false;
   drag = null;
   if (dragged) scene?.lookAhead();
   // The click of this press comes first; one that never comes must not eat the next.
   if (dragged) setTimeout(() => { dragged = false; });
 });
-window.addEventListener('pointercancel', () => { drag = null; scene?.lookAhead(); });
+window.addEventListener('pointercancel', () => { pressed = null; if (flick) letGo(false); drag = null; scene?.lookAhead(); });
 document.addEventListener('keydown', event => {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
-  if (event.key === 'Escape') { score.close(); panel = null; practice.selected = null; render(); return; }
-  if (!practice.canAct || score.open) return;
-  const hand = displayHand(practice.game, 0), now = hand.findIndex(t => t.id === practice.selected);
+  if (event.key === 'Escape') { score.close(); panel = null; practice.selected = null; practice.declaring = false; render(); return; }
+  if (score.open || panel) return;
+  const free = !(document.activeElement instanceof HTMLButtonElement);
+  if (event.key === 'Enter' && free && !practice.chosen && (practice.canRon || practice.canTsumo)) { actions.win!(over); return; }
+  if (!practice.canAct) return;
+  const hand = displayHand(practice.game, 0).filter(t => practice.allows(t.id)), now = hand.findIndex(t => t.id === practice.selected);
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     event.preventDefault();
     const next = now < 0 ? hand.length - 1 : (now + (event.key === 'ArrowLeft' ? -1 : 1) + hand.length) % hand.length;
     practice.selected = hand[next]!.id;
     render();
     over.querySelector<HTMLElement>(`[data-id="${practice.selected}"]`)?.focus({ preventScroll: true });
-  } else if (event.key === 'Enter' && !(document.activeElement instanceof HTMLButtonElement)) void throwChosen();
+  } else if (event.key === 'Enter' && free) void throwChosen();
 });
-start(true);
+// A hand that was not finished goes on where it was left.
+if (!kept) start(true);
+else if (practice.finished) start(false);
+else { render(); void play(++run); }

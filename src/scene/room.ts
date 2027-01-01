@@ -34,6 +34,7 @@ export class Room {
   private things: { dispose(): void }[] = [];
   private screen = document.createElement('canvas');
   private screenMap = new THREE.CanvasTexture(this.screen);
+  private bets: THREE.Mesh[];
   private keep<T extends { dispose(): void }>(x: T): T { this.things.push(x); return x; }
   private mirror: THREE.WebGLRenderTarget | null = null;
   constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer) {
@@ -89,6 +90,13 @@ export class Room {
       t.rotation.set(-Math.PI / 2, 0, a); t.castShadow = false;
       marks.forEach((m, i) => { add(stick, [plain, plain, m, plain, plain, plain], ...atSeat(seat, 1.5 + [.01, -.012, .006, -.004][i]!, RIM.top + .012, 2.665 + i * .043)).rotation.y = a + [.006, -.01, .004, .008][i]!; });
     }
+    // A thousand points before each player who declared riichi.
+    this.bets = SEATS.map(seat => {
+      const bet = add(stick, [plain, plain, marks[1]!, plain, plain, plain], ...atSeat(seat, 0, .012, CONSOLE + .034));
+      bet.rotation.y = seat * Math.PI / 2;
+      bet.visible = false;
+      return bet;
+    });
     // The console in the middle.
     const plate = square(CONSOLE - .015, .09, new THREE.Shape()) as THREE.Shape;
     const base = add(new THREE.ExtrudeGeometry(plate, { depth: .085, bevelSize: .015, bevelThickness: .015, bevelSegments: 3, curveSegments: 8 }), dark);
@@ -138,9 +146,10 @@ export class Room {
       g.translate(0, 388); g.scale(1, tall);
       g.fillStyle = seat === 0 ? '#c2392f' : '#2d3d36'; g.beginPath(); g.roundRect(-286, -48, 104, 96, 16); g.fill();
       g.fillStyle = '#fff'; g.font = `700 80px ${sans}`; g.fillText('東南西北'[seat]!, -234, 4);
-      g.fillStyle = on ? '#ffd28a' : '#dfe8e2'; g.font = `600 112px ${sans}`; g.fillText('25000', 62, 6);
+      g.fillStyle = on ? '#ffd28a' : '#dfe8e2'; g.font = `600 112px ${sans}`; g.fillText(String(game.points[seat]), 62, 6);
     }
     this.screenMap.needsUpdate = true;
+    this.bets.forEach((bet, seat) => { bet.visible = game.players[seat]!.riichi !== null; });
   }
   dispose() {
     this.mirror?.dispose();
