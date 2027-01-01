@@ -1,0 +1,13 @@
+<!doctype html>
+<!-- The app icon. Open it in a window of 512 by 512 and take a picture; the smaller icons are made from that one.
+     The tile stays within the middle four fifths, as phones cut off the corners. -->
+<meta charset="utf-8" />
+<style>
+  @font-face { font-family: brush; src: url(../public/fonts/mahjong-brush.woff2); }
+  html, body { margin: 0; width: 512px; height: 512px; overflow: hidden; }
+  body { background: radial-gradient(circle at 50% 38%, #2f8f5b, #17593a 75%); display: grid; place-items: center; }
+  .tile { width: 246px; height: 326px; border-radius: 34px; background: linear-gradient(160deg, #fffef8, #f3ecd6); display: grid; place-items: center; transform: translateY(-10px) rotate(-7deg);
+    box-shadow: 0 0 0 1px #cfc6a5, 0 10px 0 #ddd3b4, 0 32px 0 #2aa271, 0 54px 40px #0009; }
+  span { font: 236px/1 brush; color: #b3261e; }
+</style>
+<div class="tile"><span>中</span></div>
