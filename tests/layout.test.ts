@@ -2,7 +2,7 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { discard, doraIndicator, draw, newGame, type Seat } from '../src/core/game';
 import { atSeat, handPose, INDICATOR_SLOT, riverPose, wallPose } from '../src/scene/layout';
-import { aim } from '../src/scene/view';
+import { aim, ROBOT } from '../src/scene/view';
 
 const seats: Seat[] = [0, 1, 2, 3];
 /** Turns from one place to the next, seen from above; negative is clockwise. */
@@ -71,7 +71,7 @@ describe('3D table layout', () => {
 describe('the view from the seat', () => {
   const sizes = [[844, 390], [844, 330], [667, 320], [932, 430], [1180, 720], [1512, 860]] as const;
   for (const [width, height] of sizes) it(`shows the whole hand and the far side at ${width}x${height}`, () => {
-    const camera = new PerspectiveCamera(), margins = { side: 78, top: 42, bottom: 32 };
+    const camera = new PerspectiveCamera(), margins = { side: 78, top: 6, bottom: 32 };
     aim(camera, width, height, margins);
     const at = (x: number, y: number, z: number) => {
       const p = new Vector3(x, y, z).project(camera);
@@ -81,13 +81,17 @@ describe('the view from the seat', () => {
     const xs = game.players[0]!.hand.map(t => at(...handPose(game, 0, t.id).position).x).sort((a, b) => a - b);
     expect(xs[0]!).toBeGreaterThan(64 + 18);
     expect(xs[13]!).toBeLessThan(width - 64 - 18);
-    expect(xs[1]! - xs[0]!).toBeGreaterThan(width >= 800 ? 44 : 34);
-    expect(at(0, .43, -2.13).y).toBeGreaterThanOrEqual(41);
+    expect(xs[1]! - xs[0]!).toBeGreaterThan(width >= 800 ? 40 : 33);
+    expect(at(0, ROBOT.head, -ROBOT.z).y).toBeGreaterThanOrEqual(5);
+    for (const x of [-ROBOT.z, ROBOT.z]) {
+      expect(at(x, ROBOT.head, 0).y).toBeGreaterThanOrEqual(5);
+      expect(Math.abs(at(x, ROBOT.head, 0).x - width / 2)).toBeLessThan(width / 2 - 78);
+    }
     expect(at(0, 0, 2.34).y).toBeCloseTo(height - 32, 0);
   });
   it('sees each of the own discards over the hand', () => {
     const camera = new PerspectiveCamera();
-    aim(camera, 844, 390, { side: 78, top: 42, bottom: 32 });
+    aim(camera, 844, 390, { side: 78, top: 6, bottom: 32 });
     const top = (p: readonly [number, number, number]) => new Vector3(p[0], p[1] + .22, p[2]).project(camera).y;
     let game = newGame(1, true);
     game = draw(game);

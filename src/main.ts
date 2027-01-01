@@ -1,7 +1,9 @@
 import './style.css';
 import { displayHand, doraIndicator, doraOf, KIND_COUNT, SEAT_NAMES, tileName, tileReading, type Seat } from './core/game';
 import { Practice } from './core/practice';
+import { mountScorePreview, SCORE_PANEL } from './scorePreview';
 import { TableScene } from './scene/table';
+import { loadTileFont } from './scene/tileFont';
 import { tileArt } from './tile-art';
 
 const LESSON_SEED = 2027;
@@ -10,7 +12,8 @@ const ICONS = {
   rivers: [[3, 4], [9.5, 4], [16, 4], [3, 13], [9.5, 13]].map(([x, y]) => `<rect x="${x}" y="${y}" width="5" height="7" rx="1"/>`).join(''),
   undo: '<path d="M9 7L4 12l5 5M4 12h10a5 5 0 0 1 0 10h-2"/>',
   reading: '<text x="12" y="19" text-anchor="middle" font-size="19" font-weight="700" fill="currentColor" stroke="none">ア</text>',
-  deal: '<path d="M20 11a8 8 0 1 0-2.300 6.300M20 4.500V11h-6.500"/>',
+  score: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 9.5h7M8.5 14.5h7M12 7v10"/>',
+  deal: '<path d="M20 11a8 8 0 1 0-2.3 6.3M20 4.5V11h-6.5"/>',
 };
 const find = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 const tile = (kind: number, last = false) =>
@@ -24,7 +27,7 @@ find('#app').innerHTML = `
   <main id="stage" aria-label="麻雀の卓">
     <h1 class="unseen">麻雀の学び場</h1>
     <canvas id="table" aria-hidden="true"></canvas>
-    <div id="over"></div>
+    <div id="over"></div>${SCORE_PANEL}
     <p id="news" class="unseen" aria-live="polite"></p>
   </main>
   <p class="turn-device">横長の画面で使います。<br>iPhoneは横に、Macは窓を横に広げてください。</p>`;
@@ -36,13 +39,15 @@ let showReadings = true;
 /** Grows with each jump, so that moves that were under way stop. */
 let run = 0;
 
+const score = mountScorePreview(() => render());
+const font = loadTileFont();
 let scene: TableScene | null = null;
 try {
   scene = new TableScene(find<HTMLCanvasElement>('#table'), () => {
     const rail = (side: string) => over.querySelector<HTMLElement>('.rail.' + side)?.offsetWidth ?? 64;
     const safe = parseFloat(getComputedStyle(stage).paddingBottom) || 0;
-    return { side: Math.max(rail('left'), rail('right')) + 14, top: 42, bottom: 17 + .018 * stage.clientWidth + safe * .5 };
-  });
+    return { side: Math.max(rail('left'), rail('right')) + 14, top: 6, bottom: 17 + .018 * stage.clientWidth + safe * .5 };
+  }, font);
   scene.onPaint = place;
 } catch { scene = null; }
 
@@ -72,14 +77,13 @@ function render() {
   const indicator = doraIndicator(game).kind;
   over.innerHTML = `
     <button class="felt" data-action="felt" data-key="felt" aria-label="${canAct || practice.finished ? '捨て牌を大きく見る' : '自分の番まで早送り'}"></button>
-    <div class="info"><span>東1局</span><span>残り${game.live.length}枚</span><span>ドラ表示 ${tile(indicator)}</span><span>ドラは${tileName(doraOf(indicator))}</span></div>
-    <p class="message" ${panel ? 'hidden' : ''}><span>${message()}</span></p>
-    ${scene ? ([1, 2, 3] as const).map(seat => `<span class="name${game.turn === seat && !practice.finished ? ' on' : ''}" data-seat="${seat}">${SEAT_NAMES[seat]}</span>`).join('') : '<p class="no-scene">3Dを表示できません。下の手牌で操作できます。</p>'}
+    <p class="message" ${panel || score.open ? 'hidden' : ''}><span>${message()}</span></p>
+    ${scene ? ([1, 2, 3] as const).map(seat => `<span class="name${score.open ? ' scored' : game.turn === seat && !practice.finished ? ' on' : ''}" data-seat="${seat}">${score.open ? score.badge(seat) : SEAT_NAMES[seat]}</span>`).join('') : '<p class="no-scene">3Dを表示できません。下の手牌で操作できます。</p>'}
     <div class="hand${scene ? '' : ' flat'}" role="group" aria-label="手牌">${displayHand(game, 0).map(t => {
       const reading = tileReading(t.kind), drawn = t.id === game.drawnId;
       return `<button class="held${drawn ? ' drawn' : ''}" data-action="tile" data-id="${t.id}" data-key="tile-${t.id}" aria-pressed="${t.id === selected}" aria-label="${tileName(t.kind)}、${reading}${drawn ? '、引いた牌' : ''}" ${canAct ? '' : 'disabled'}>${scene ? '' : tile(t.kind)}<small${reading.length > 4 ? ' class="long"' : ''}>${reading}</small></button>`;
     }).join('')}</div>
-    <div class="rail left">${action('deal', '配り直す', `aria-expanded="${panel === 'deal'}"`)}</div>
+    <div class="rail left"><div class="info"><span>東1局</span><span>残り${game.live.length}枚</span><span>ドラ表示牌</span>${tile(indicator)}<span>ドラは${tileName(doraOf(indicator))}</span></div>${action('deal', '配り直す', `aria-expanded="${panel === 'deal'}"`)}${action('score', '点数', `aria-expanded="${score.open}"`)}</div>
     <div class="rail right">${action('throw', '捨てる', canAct && selected !== null ? '' : 'disabled')}${action('rivers', '捨て牌', `aria-expanded="${panel === 'rivers'}"`)}${action('undo', '戻す', practice.canUndo ? '' : 'disabled')}${action('reading', '読み', `aria-pressed="${showReadings}"`)}</div>
     ${panel === 'rivers' ? riversPanel() : panel === 'deal' ? dealPanel() : ''}`;
   if (focused) over.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus({ preventScroll: true });
@@ -99,10 +103,12 @@ function place() {
     const box = scene!.boxOf('hand-' + button.dataset.id);
     if (box) for (const side of ['left', 'top', 'width', 'height'] as const) button.style[side] = box[side] + 'px';
   });
+  const free = score.open ? find<HTMLElement>('#score-panel').offsetTop - 2 : Infinity;
   over.querySelectorAll<HTMLElement>('.name').forEach(label => {
     const seat = Number(label.dataset.seat) as Exclude<Seat, 0>, { x, y } = scene!.nameSpot(seat);
     label.style.left = Math.max(96, Math.min(stage.clientWidth - 96, x)) + 'px';
-    label.style.top = Math.max(seat === 2 ? 50 : 56, y) + 'px';
+    // Over the heads at the sides, and on the chest of the far one, whose head is right below the message.
+    label.style.top = (seat === 2 ? Math.min(y, free - label.offsetHeight / 2) : Math.max(label.offsetHeight + 4, y) - label.offsetHeight / 2) + 'px';
   });
 }
 const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
@@ -110,6 +116,7 @@ const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 async function play(token: number) {
   while (token === run && !practice.canAct && !practice.finished) {
     const before = practice.game, draws = before.phase === 'draw';
+    if (draws && before.turn !== 0) scene?.reach(before.turn);
     const from = draws ? scene?.poseOf('wall-' + before.wallOffset) : null;
     const hands = draws ? null : new Map(before.players[before.turn]!.hand.map(t => [t.id, scene?.poseOf('hand-' + t.id) ?? null]));
     practice.advance();
@@ -150,7 +157,9 @@ const actions: Record<string, (button: HTMLElement) => void> = {
     if (practice.press(Number(button.dataset.id)) === 'throw') void throwChosen(); else render();
   },
   throw() { void throwChosen(); },
+  score() { panel = null; score.toggle(); },
   felt() {
+    if (score.open) { score.close(); return; }
     if (panel) panel = null;
     else if (practice.canAct || practice.finished) panel = 'rivers';
     else {
@@ -161,8 +170,8 @@ const actions: Record<string, (button: HTMLElement) => void> = {
     }
     render();
   },
-  rivers() { panel = panel === 'rivers' ? null : 'rivers'; render(); },
-  deal() { panel = panel === 'deal' ? null : 'deal'; render(); },
+  rivers() { score.close(); panel = panel === 'rivers' ? null : 'rivers'; render(); },
+  deal() { score.close(); panel = panel === 'deal' ? null : 'deal'; render(); },
   reading() { showReadings = !showReadings; render(); },
   undo() { if (practice.undo()) { run++; panel = null; render(); } },
   lesson() { start(true); },
@@ -197,8 +206,8 @@ window.addEventListener('pointerup', () => {
 window.addEventListener('pointercancel', () => { drag = null; scene?.lookAhead(); });
 document.addEventListener('keydown', event => {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
-  if (event.key === 'Escape') { panel = null; practice.selected = null; render(); return; }
-  if (!practice.canAct) return;
+  if (event.key === 'Escape') { score.close(); panel = null; practice.selected = null; render(); return; }
+  if (!practice.canAct || score.open) return;
   const hand = displayHand(practice.game, 0), now = hand.findIndex(t => t.id === practice.selected);
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     event.preventDefault();

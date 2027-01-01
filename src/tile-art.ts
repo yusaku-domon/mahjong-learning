@@ -1,9 +1,10 @@
 import { tileName } from './core/game';
+import { TILE_FONT } from './scene/tileFont';
 
 /** Our own drawings of the 34 kinds, on a field of 60 by 80. The table and the flat tiles share them. */
 type Dot = [x: number, y: number, radius: number, color: string];
 type Rod = [x: number, y: number, color: string, tilt: number, length: number];
-const R = '#b3261e', G = '#1d6f4a', B = '#1f4f86', K = '#1c2721';
+const R = '#b3261e', G = '#1d6f4a', B = '#1f4f86', K = '#24231f';
 const row = (y: number, length: number, colors: [string, string, string] = [G, G, G]): Rod[] =>
   [[13, y, colors[0], 0, length], [30, y, colors[1], 0, length], [47, y, colors[2], 0, length]];
 
@@ -42,15 +43,24 @@ const dot = ([x, y, r, color]: Dot) => `<circle cx="${x}" cy="${y}" r="${r}" fil
 const rod = ([x, y, color, tilt, length]: Rod) => `<g transform="translate(${x} ${y}) rotate(${tilt})" fill="${color}">`
   + `<rect x="-3" y="${-length / 2}" width="6" height="${length}" rx="2.6"/>`
   + [-length / 2, -1.5, length / 2 - 3].map(top => `<rect x="-4.3" y="${top}" width="8.6" height="3" rx="1.5"/>`).join('') + '</g>';
-const text = (s: string, y: number, size: number, color: string) => `<text x="30" y="${y}" text-anchor="middle" font-size="${size}" `
-  + `font-weight="700" fill="${color}" font-family="'Hiragino Mincho ProN','Yu Mincho','Noto Serif JP',serif">${s}</text>`;
+const text = ({ text, y, size, color }: Letter) => `<text x="30" y="${y + size * .36}" text-anchor="middle" font-size="${size}" `
+  + `fill="${color}" font-family="${LETTER_FONTS.replaceAll('"', "'")}">${text}</text>`;
+
+/** A character written with the brush, with its middle at `y`. */
+export type Letter = { text: string; y: number; size: number; color: string };
+export const LETTER_FONTS = `"${TILE_FONT}", "Yu Mincho", "Hiragino Mincho ProN", serif`;
+/** What is written on a tile: characters and honors, but not circles and bamboo. White is traditionally unmarked. */
+export function letters(kind: number): Letter[] {
+  const name = tileName(kind);
+  if (kind < 9) return [{ text: kind === 4 ? '伍' : name[0]!, y: 22, size: 33, color: K }, { text: '萬', y: 58, size: 33, color: R }];
+  if (kind < 27 || kind === 31) return [];
+  return [{ text: name, y: 40, size: 49, color: kind === 32 ? G : kind === 33 ? R : K }];
+}
 
 export function tileArt(kind: number): string {
-  const name = tileName(kind), n = kind % 9;
-  if (kind < 9) return text(name[0]!, 36, 33, K) + text(name[1]!, 71, 32, R);
-  if (kind < 18) return DOTS[n]!.map(dot).join('');
-  if (kind < 27) return n === 0 ? BIRD : RODS[n]!.map(rod).join('');
-  if (kind === 31) return `<rect x="12" y="14" width="36" height="52" rx="3" fill="none" stroke="${B}" stroke-width="3.5"/>`;
-  return text(name, 57, 46, kind === 32 ? G : kind === 33 ? R : K);
+  const n = kind % 9;
+  if (kind >= 9 && kind < 18) return DOTS[n]!.map(dot).join('');
+  if (kind >= 18 && kind < 27) return n === 0 ? BIRD : RODS[n]!.map(rod).join('');
+  return letters(kind).map(text).join('');
 }
 export const tileSvg = (kind: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="480" viewBox="0 0 60 80">${tileArt(kind)}</svg>`;

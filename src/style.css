@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  --panel: #14211b; --ink: #eaf3ed; --soft-ink: #b0c2b6; --line: #3b5146; --accent: #8fd3b2; --chosen: #ff8a3c; --latest: #ffc46b;
+  --panel: #14211b; --ink: #eaf3ed; --soft-ink: #b0c2b6; --line: #3b5146; --accent: #8fd3b2; --chosen: #00d9ff; --latest: #ffc46b;
   font-family: system-ui, -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif;
   color: var(--ink);
   background: #182921;
@@ -31,7 +31,7 @@ button:disabled { cursor: default; }
 .action.throw { background: #f0b35c; color: #2b1a00; font-weight: 700; }
 .action[aria-pressed=true], .action[aria-expanded=true] { box-shadow: inset 0 0 0 2px var(--accent); }
 
-.info { position: absolute; left: calc(74px + env(safe-area-inset-left, 0px)); top: 8px; display: flex; flex-direction: column; font-size: 13px; line-height: 1.45; --tile: 19px; pointer-events: none; text-shadow: 0 1px 3px #000; }
+.info { display: grid; justify-items: center; width: 62px; font-size: 12px; line-height: 1.35; white-space: nowrap; --tile: 21px; margin: 0 -5px; pointer-events: none; }
 .message { position: absolute; left: 0; right: 0; top: 7px; display: flex; justify-content: center; pointer-events: none; }
 .message span { background: #0b1713d9; border-radius: 99px; padding: 4px 15px; font-size: 14px; max-width: calc(100% - 330px); }
 .name { position: absolute; transform: translate(-50%, -50%); background: #0b1713d9; border-radius: 99px; padding: 1px 9px; font-size: 12px; white-space: nowrap; pointer-events: none; }
@@ -42,7 +42,7 @@ button:disabled { cursor: default; }
 .held::before { content: ""; position: absolute; inset: -6px -2px -20px; }
 .held small { position: absolute; left: 50%; top: calc(100% + 1px); transform: translateX(-50%); font-size: var(--reading, 11px); line-height: 1.3; white-space: nowrap; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
 .held .long { letter-spacing: -.14em; }
-.held[aria-pressed=true] small { z-index: 1; background: var(--chosen); color: #2b1000; text-shadow: none; border-radius: 5px; padding: 0 4px; font-weight: 700; font-size: max(12px, var(--reading, 12px)); }
+.held[aria-pressed=true] small { z-index: 1; background: var(--chosen); color: #00212b; text-shadow: none; border-radius: 5px; padding: 0 4px; font-weight: 700; font-size: max(12px, var(--reading, 12px)); }
 .no-readings .held:not([aria-pressed=true]) small { display: none; }
 
 .tile { display: inline-block; flex: none; width: var(--tile); aspect-ratio: 3 / 4; vertical-align: middle; background: #fffdf3; border-radius: 12% / 9%; box-shadow: inset 0 0 0 1px #b9b08f, 0 2px 0 #2f8f6b; text-shadow: none; }
@@ -62,6 +62,28 @@ button:disabled { cursor: default; }
 .rivers-panel { width: min(900px, calc(100% - 150px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))); }
 .four { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; --tile: clamp(24px, 3.5cqw, 42px); font-size: 13px; color: var(--soft-ink); }
 .four .row { max-width: calc(var(--tile) * 9 + 27px); }
+
+/* The score lesson covers the hand, so that the scores beside the robots stay in view. */
+.score-panel { z-index: 4; top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: min(860px, calc(100% - 144px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))); padding: 6px 14px 8px; }
+.score-controls, .score-result { display: flex; align-items: center; gap: 6px 10px; }
+.score-controls { align-items: end; }
+.score-controls label { font-size: 12px; line-height: 1.3; color: var(--soft-ink); }
+.score-controls select { display: block; font: inherit; font-size: 16px; color: var(--ink); background: #253a2d; border: 1px solid var(--line); border-radius: 8px; min-height: 36px; padding: 0 8px; }
+.score-controls button { margin-left: auto; }
+.score-result { margin-top: 6px; }
+.score-result button { flex: none; }
+.score-details { flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; }
+.score-details strong { font-size: 18px; color: #8fc7ff; }
+.score-details ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; column-gap: 14px; }
+.score-details li { white-space: nowrap; }
+.score-self { flex: none; white-space: nowrap; border: 1px solid #72baff; border-radius: 11px; padding: 2px 12px; }
+.score-self, .name.scored { text-align: center; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.name.scored { border: 1px solid #63816c; border-radius: 11px; padding: 3px 10px; }
+.score-self strong, .name.scored strong { display: block; font-size: 18px; }
+.score-gain { color: #8fc7ff; }
+.score-loss { color: #ffb598; }
+.panel .score-state { font-size: 12px; line-height: 1.3; margin: 4px 0 0; }
+.panel .score-details p { font-size: 13px; margin: 0; }
 
 /* Without 3D the hand is flat and everything can still be done. */
 .flat { position: absolute; left: 74px; right: 74px; bottom: 30px; display: flex; gap: 4px; --tile: 100%; }

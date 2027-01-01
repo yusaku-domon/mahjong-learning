@@ -3,12 +3,14 @@ import { OWN_HAND } from './layout';
 
 /** Space in CSS pixels that the picture leaves for the buttons and the text over it. */
 export type Margins = { side: number; top: number; bottom: number };
+/** Where the robots sit, and how high they are after moving them down a little, to keep their heads in view. */
+export const ROBOT = { z: 3.03, drop: -.12, head: 1.5 } as const;
 const EYE = { y: 2.3, z: 4.6 } as const;
 export const LOOK_LIMIT = { x: .25, y: .2 } as const;
 
 /**
  * Sits the viewer at the table. The own hand fills the width between the buttons with its foot at
- * the bottom margin, and the hand on the far side is still in view.
+ * the bottom margin, and the head of the robot on the far side is still in view.
  */
 export function aim(camera: PerspectiveCamera, width: number, height: number, margins: Margins, lookX = 0, lookY = 0): void {
   const point = new Vector3();
@@ -30,7 +32,7 @@ export function aim(camera: PerspectiveCamera, width: number, height: number, ma
       pitch(middle);
       if (onScreen(0, 0, OWN_HAND.z + .06).y < foot) low = middle; else high = middle;
     }
-    if (onScreen(2.24, .1, OWN_HAND.z + .1).x <= edge && onScreen(0, .43, -2.13).y <= top) break;
+    if (onScreen(2.24, .1, OWN_HAND.z + .1).x <= edge && onScreen(0, ROBOT.head, -ROBOT.z).y <= top) break;
   }
   if (lookX || lookY) {
     camera.position.set(lookX * .5, EYE.y + lookY * .3, EYE.z);
