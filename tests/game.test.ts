@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { newGame, draw, discard, botDiscard, displayHand, createTiles, shuffledTiles, tileName, tileReading } from '../src/core/game';
+import { botThrow } from '../src/core/bot';
+import { newGame, pass, draw, discard, displayHand, createTiles, shuffledTiles, tileName, tileReading } from '../src/core/game';
 
 const all = (g: ReturnType<typeof newGame>) => [...g.live, ...g.dead, ...g.players.flatMap(p => [...p.hand, ...p.river])];
 describe('table state', () => {
@@ -38,7 +39,8 @@ describe('table state', () => {
     let g = newGame(77);
     while (g.phase !== 'finished') {
       if (g.phase === 'draw') g = draw(g);
-      else g = discard(g, botDiscard(g));
+      else if (g.phase === 'claim') g = pass(g);
+      else g = discard(g, botThrow(g).id);
       expect(new Set(all(g).map(t => t.id)).size).toBe(136);
     }
     expect(g.live).toHaveLength(0);

@@ -45,13 +45,14 @@ describe('practice', () => {
     expect(p.undo()).toBe(true); expect(p.game).toBe(first);
     expect(p.canUndo).toBe(false);
   });
-  it('ends when the wall is empty and can go back from there', () => {
-    const p = toChoice(new Practice(3, false));
-    while (!p.finished) { p.press(p.game.drawnId!); p.throwChosen(); p.skip(); }
-    expect(p.game.live).toHaveLength(0);
-    expect(p.advance()).toBe(false);
-    expect(p.undo()).toBe(true);
-    expect(p.canAct).toBe(true);
+  it('comes to an end in every hand, and stays there', () => {
+    for (let seed = 1; seed < 15; seed++) {
+      const p = toChoice(new Practice(seed, false));
+      while (!p.finished) { if (!p.pass()) { p.press(p.game.drawnId!); p.throwChosen(); } p.skip(); }
+      expect(p.game.result).not.toBeNull();
+      expect(p.game.live.length === 0 || p.game.result!.kind === 'win').toBe(true);
+      expect([p.advance(), p.undo()]).toEqual([false, false]);
+    }
   });
   it('knows the discard that was made last', () => {
     const p = new Practice(2027, true);
