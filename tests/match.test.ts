@@ -107,6 +107,9 @@ describe('a hand that ends without a winner', () => {
     const end = (live: string) => draw(quietly(turn(table({}, live, 0)))).result!;
     expect(end('9m')).toMatchObject({ mangan: [0], changes: [12000, -4000, -4000, -4000] });
     expect(end('5m')).toMatchObject({ mangan: [], changes: [0, 0, 0, 0] });
+    // Not with a discard that was called.
+    const last = quietly(turn(table({}, '9m', 0))), called: Game = { ...last, thrown: [{ seat: 0, kind: k('1z') }, ...last.thrown] };
+    expect(draw(called).result).toMatchObject({ mangan: [], changes: [0, 0, 0, 0] });
   });
 });
 describe('one tile and two winners', () => {
@@ -183,7 +186,8 @@ describe('a match', () => {
     const close = [29900, 25100, 25000, 20000], more = over(at(EAST, round(0, 3)), { winner: 0 }, close);
     expect([more.over, more.round]).toEqual([false, round(1, 0)]);
     expect(over(more, { winner: 1 }, close).over).toBe(false);
-    expect(over(more, { winner: 1 }, [25100, GOAL, 24900, 20000]).over).toBe(true);
+    expect(over(more, { winner: 1 }, [25100, 30000, 24900, 20000]).over).toBe(true);
+    expect(GOAL).toBe(30000);
     expect(over(at(EAST, round(1, 3)), { winner: 1 }, close).over).toBe(true);
   });
   it('ends when the last dealer goes on in front, but not further behind', () => {
@@ -241,6 +245,12 @@ describe('what goes by itself', () => {
     q.skip();
     expect(q.game.result).toMatchObject({ wins: [{ winner: 0 }], from: 1 });
   });
+  it('goes on when others win with the same tile', () => {
+    const p = of(READY, '9m'), game = offer({ ...table({ 0: READY, 1: '234m345p67s99s456p' }, '5s'), turn: 3, rules: { red: false, doubleRon: true } });
+    p.game = game;
+    expect(p.win()).toBe(true);
+    expect(p.game.result).toMatchObject({ wins: [{ winner: 0 }, { winner: 1 }] });
+  });
   it('throws each drawn tile, but not one that wins', () => {
     const p = of(READY, '9m1z2z3z5s');
     p.autoThrow = true;
@@ -254,6 +264,22 @@ describe('what goes by itself', () => {
     const q = of('234m345p67s88s456p', '9m');
     q.skip();
     expect(q.advice).toMatchObject({ do: 'throw', id: q.game.drawnId, riichi: true });
+  });
+});
+describe('what the learner is told about a tile', () => {
+  it('counts the tiles that bring the hand nearer', () => {
+    const p = new Practice(1, null);
+    // Without the nine of man: 4 and 7 of man, 6 and 9 of sou, and the east, which makes a pair beside 7, 8 and 9 of sou.
+    p.game = draw(table({ 0: '123456p56m78s99s1z' }, '9m'));
+    expect([p.outlook(p.game.drawnId!).away, p.useful(p.game.drawnId!)]).toEqual([1, 4 + 4 + 4 + 2 + 3]);
+  });
+  it('says what is safe after a riichi', () => {
+    const p = new Practice(1, null), game = draw(table({ 0: '1m159p258s1234z77z' }, '9s'));
+    p.game = game;
+    expect(p.safe(k('1m'))).toBeNull();
+    p.game = { ...game, thrown: [{ seat: 2, kind: k('1m') }, { seat: 3, kind: k('5p') }, { seat: 1, kind: k('9p') }], players: game.players.map((q, s) => s === 2 ? { ...q, riichi: { at: 0, since: 1, double: false, oneShot: false, paid: true } } : q) };
+    // The own discard, one that was thrown before the riichi, one that went by after it, and a tile that nobody threw.
+    expect(['1m', '5p', '9p', '2s'].map(t => p.safe(k(t)))).toEqual([true, false, true, false]);
   });
 });
 describe('the strong robot', () => {
