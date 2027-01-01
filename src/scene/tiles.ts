@@ -1,65 +1,79 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { KIND_COUNT, tileName } from '../core/game';
+import { KIND_COUNT } from '../core/game';
 import { LETTER_FONTS, letters, tileSvg } from '../tile-art';
+import { TILE } from './layout';
 
-export const TILE_SIZE = [.282, .47, .17] as const;
-
-function faceTexture(): THREE.CanvasTexture {
+const FACE = '#fbf8ee', IVORY = '#f3ecd9', BACK = '#1f7a5a';
+function painted(width: number, height: number, draw: (g: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 192; canvas.height = 320;
-  const g = canvas.getContext('2d')!;
-  const shade = g.createLinearGradient(0, 0, 192, 320);
-  shade.addColorStop(0, '#fffef8');
-  shade.addColorStop(.75, '#faf8ee');
-  shade.addColorStop(1, '#eee9da');
-  g.fillStyle = shade;
-  g.fillRect(0, 0, 192, 320);
+  canvas.width = width;
+  canvas.height = height;
+  draw(canvas.getContext('2d')!);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
   return texture;
 }
+/** Colored back, a thin line of shade where the layers meet, and the light front. */
+function layers(): THREE.CanvasTexture {
+  return painted(128, 4, g => {
+    for (const [color, from, width] of [[IVORY, 0, 128], [BACK, 0, 45], ['#b9b394', 45, 2]] as const) {
+      g.fillStyle = color;
+      g.fillRect(from, 0, width, 4);
+    }
+  });
+}
+function blank(): THREE.CanvasTexture {
+  return painted(240, 320, g => { g.fillStyle = FACE; g.fillRect(0, 0, 240, 320); });
+}
 async function drawFace(texture: THREE.CanvasTexture, kind: number): Promise<void> {
-  const g = texture.image.getContext('2d')!, written = letters(kind);
+  const g = texture.image.getContext('2d')!;
   if (kind >= 9 && kind < 27) {
     const image = new Image();
     image.src = 'data:image/svg+xml,' + encodeURIComponent(tileSvg(kind));
     await image.decode();
-    g.drawImage(image, 4, 32, 184, 256);
+    g.drawImage(image, 12, 16, 216, 288);
   }
   // A picture in an image cannot use the fonts of the page, so the letters are written here,
   // and centered by their ink to stay balanced.
   g.textAlign = 'center';
-  for (const { text, y, size, color } of written) {
-    g.font = `${size * 3.2}px ${LETTER_FONTS}`;
+  for (const { text, y, size, color } of letters(kind)) {
+    g.font = `${size * 3.75}px ${LETTER_FONTS}`;
     g.fillStyle = color;
     const ink = g.measureText(text);
-    g.fillText(text, 96, y * 4 + (ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2, 170);
+    g.fillText(text, 120, 16 + y * 3.6 + (ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2, 200);
   }
   texture.needsUpdate = true;
 }
 export class TileMaterials {
-  readonly side = new THREE.MeshStandardMaterial({ color: 0xe7d9b6, roughness: .42 });
-  readonly back = new THREE.MeshStandardMaterial({ color: 0x4c8d77, roughness: .34, metalness: .03 });
-  readonly top = new THREE.MeshStandardMaterial({ color: 0xf4e7ca, roughness: .37 });
+  private sideMap = layers();
+  private maps = Array.from({ length: KIND_COUNT }, blank);
+  readonly side = new THREE.MeshStandardMaterial({ map: this.sideMap, roughness: .24 });
+  readonly back = new THREE.MeshStandardMaterial({ color: BACK, roughness: .24 });
   /** A shell around a tile, seen from the inside, so that only a rim shows. */
   readonly latest = new THREE.MeshBasicMaterial({ color: 0xffd166, side: THREE.BackSide, toneMapped: false });
-  private textures = Array.from({ length: KIND_COUNT }, faceTexture);
-  readonly faces = this.textures.map((map, kind) => new THREE.MeshStandardMaterial({ map, roughness: .4, name: tileName(kind) }));
+  readonly faces = this.maps.map(map => new THREE.MeshStandardMaterial({ map, roughness: .24 }));
   /** The faces are plain until their drawings are there. */
   readonly drawn: Promise<unknown>;
 
   /** @param font settles when the brush letters can be used, or cannot be loaded. */
-  constructor(font: Promise<unknown>) { this.drawn = font.then(() => Promise.all(this.textures.map(drawFace))); }
-
+  constructor(font: Promise<unknown>) { this.drawn = font.then(() => Promise.all(this.maps.map(drawFace))); }
+  /** Sides, front and back. */
   materials(kind: number | null): THREE.Material[] {
-    // BoxGeometry material order: right, left, top, bottom, front, back.
-    return [this.side, this.side, this.top, this.side, kind === null ? this.back : this.faces[kind]!, this.back];
+    return [this.side, kind === null ? this.back : this.faces[kind]!, this.back];
   }
   dispose() {
-    for (const m of [this.side, this.back, this.top, this.latest, ...this.faces]) m.dispose();
-    for (const t of this.textures) t.dispose();
+    for (const thing of [this.side, this.back, this.latest, this.sideMap, ...this.faces, ...this.maps]) thing.dispose();
   }
 }
-export function tileGeometry() { return new RoundedBoxGeometry(...TILE_SIZE, 3, .018); }
+/** The four sides share one material, which needs half the drawing work of six. */
+export function tileGeometry() {
+  const g = new RoundedBoxGeometry(...TILE, 3, .024), p = g.attributes.position!, uv = g.attributes.uv!, n = p.count / 6;
+  for (let i = 0; i < n * 4; i++) uv.setXY(i, p.getZ(i) / TILE[2] + .5, .5);
+  g.clearGroups();
+  g.addGroup(0, n * 4, 0);
+  g.addGroup(n * 4, n, 1);
+  g.addGroup(n * 5, n, 2);
+  return g;
+}

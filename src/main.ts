@@ -75,6 +75,8 @@ function render() {
   const { game, canAct, selected } = practice;
   const focused = (document.activeElement as HTMLElement | null)?.dataset.key;
   const indicator = doraIndicator(game).kind;
+  // The console on the table shows these, but only as a picture.
+  const inConsole = scene ? ' class="unseen"' : '';
   over.innerHTML = `
     <button class="felt" data-action="felt" data-key="felt" aria-label="${canAct || practice.finished ? '捨て牌を大きく見る' : '自分の番まで早送り'}"></button>
     <p class="message" ${panel || score.open ? 'hidden' : ''}><span>${message()}</span></p>
@@ -83,7 +85,7 @@ function render() {
       const reading = tileReading(t.kind), drawn = t.id === game.drawnId;
       return `<button class="held${drawn ? ' drawn' : ''}" data-action="tile" data-id="${t.id}" data-key="tile-${t.id}" aria-pressed="${t.id === selected}" aria-label="${tileName(t.kind)}、${reading}${drawn ? '、引いた牌' : ''}" ${canAct ? '' : 'disabled'}>${scene ? '' : tile(t.kind)}<small${reading.length > 4 ? ' class="long"' : ''}>${reading}</small></button>`;
     }).join('')}</div>
-    <div class="rail left"><div class="info"><span>東1局</span><span>残り${game.live.length}枚</span><span>ドラ表示牌</span>${tile(indicator)}<span>ドラは${tileName(doraOf(indicator))}</span></div>${action('deal', '配り直す', `aria-expanded="${panel === 'deal'}"`)}${action('score', '点数', `aria-expanded="${score.open}"`)}</div>
+    <div class="rail left"><div class="info"><span${inConsole}>東1局</span><span${inConsole}>残り${game.live.length}枚</span><span>ドラ表示牌</span>${tile(indicator)}<span>ドラは${tileName(doraOf(indicator))}</span></div>${action('deal', '配り直す', `aria-expanded="${panel === 'deal'}"`)}${action('score', '点数', `aria-expanded="${score.open}"`)}</div>
     <div class="rail right">${action('throw', '捨てる', canAct && selected !== null ? '' : 'disabled')}${action('rivers', '捨て牌', `aria-expanded="${panel === 'rivers'}"`)}${action('undo', '戻す', practice.canUndo ? '' : 'disabled')}${action('reading', '読み', `aria-pressed="${showReadings}"`)}</div>
     ${panel === 'rivers' ? riversPanel() : panel === 'deal' ? dealPanel() : ''}`;
   if (focused) over.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus({ preventScroll: true });
@@ -97,7 +99,7 @@ function place() {
   if (!scene) return;
   // The readings are as wide as the tiles. Where that is too small to read, only the chosen tile has one.
   const width = scene.boxOf('hand-' + displayHand(practice.game, 0)[6]!.id)?.width ?? 0;
-  hand.style.setProperty('--reading', Math.min(15, width * .23) + 'px');
+  hand.style.setProperty('--reading', Math.min(15, width * .212) + 'px');
   hand.classList.toggle('no-readings', !showReadings || width < 36);
   hand.querySelectorAll<HTMLElement>('.held').forEach(button => {
     const box = scene!.boxOf('hand-' + button.dataset.id);

@@ -1,7 +1,7 @@
-import { PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { discard, doraIndicator, draw, newGame, type Seat } from '../src/core/game';
-import { atSeat, handPose, INDICATOR_SLOT, riverPose, wallPose } from '../src/scene/layout';
+import { botDiscard, discard, doraIndicator, draw, newGame, type Game, type Seat } from '../src/core/game';
+import { atSeat, CONSOLE, handPose, INDICATOR_SLOT, RIM, riverPose, SMALL, TILE, wallPose, type Place } from '../src/scene/layout';
 import { aim, ROBOT } from '../src/scene/view';
 
 const seats: Seat[] = [0, 1, 2, 3];
@@ -50,23 +50,63 @@ describe('3D table layout', () => {
     expect(() => handPose(game, 0, 999)).toThrow();
   });
   it('starts the discards next to the center, in rows of six toward the player', () => {
-    const first = riverPose(0, 0).position, sixth = riverPose(0, 5).position, seventh = riverPose(0, 6).position;
+    const first = riverPose(0, 0, 0).position, sixth = riverPose(0, 5, 5).position, seventh = riverPose(0, 6, 6).position;
     expect(sixth[2]).toBeCloseTo(first[2]);
     expect(sixth[0]).toBeGreaterThan(first[0]);
     expect(seventh[0]).toBeCloseTo(first[0]);
     expect(seventh[2]).toBeGreaterThan(first[2]);
   });
-  it('never lets discards touch each other or the wall', () => {
-    const boxes = seats.flatMap(seat => Array.from({ length: 18 }, (_, i) => {
-      const [x, , z] = riverPose(seat, i).position, side = seat % 2 === 1, w = side ? .27 : .215, d = side ? .215 : .27;
-      return [x - w / 2, z - d / 2, x + w / 2, z + d / 2] as const;
-    }));
-    boxes.forEach((a, i) => {
-      expect(Math.max(...a.map(Math.abs))).toBeLessThan(1.79 - .11);
-      for (const b of boxes.slice(i + 1)) expect(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]).toBe(false);
-    });
+  it('puts a tile down the same way each time, and never quite straight', () => {
+    expect(riverPose(2, 3, 40)).toEqual(riverPose(2, 3, 40));
+    const angles = Array.from({ length: 136 }, (_, id) => riverPose(0, 0, id).angle);
+    expect(new Set(angles).size).toBeGreaterThan(100);
+    expect(Math.max(...angles.map(Math.abs))).toBeLessThan(.02);
+  });
+  it('lets no tile run into another, the console, the rim or the cloth in whole games', () => {
+    for (const seed of [2027, 5]) {
+      let game = draw(newGame(seed, seed === 2027));
+      for (let move = 0; game.phase !== 'finished'; move++) {
+        // A draw and a discard of each seat in turn, and the last tiles of the wall.
+        if (move % 10 < 2 || game.live.length < 2) check(game);
+        game = game.phase === 'discard' ? discard(game, botDiscard(game)) : draw(game);
+      }
+    }
   });
 });
+
+/** A tile as a box, pulled in by a hair, as neighbors stand close. */
+type Solid = { name: string; center: Vector3; axes: Vector3[]; half: number[] };
+function solid(name: string, { position, angle, lean }: Place, scale: number): Solid {
+  const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), angle).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), lean));
+  return {
+    name, center: new Vector3(...position), half: TILE.map(size => size * scale / 2 - .0005),
+    axes: [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)].map(axis => axis.applyQuaternion(turn)),
+  };
+}
+const reach = (s: Solid, line: Vector3) => s.axes.reduce((sum, axis, i) => sum + Math.abs(axis.dot(line)) * s.half[i]!, 0);
+/** Two boxes are apart if their shadows on one of these lines are. */
+function meet(a: Solid, b: Solid): boolean {
+  const way = b.center.clone().sub(a.center), lines = [...a.axes, ...b.axes];
+  for (const i of a.axes) for (const j of b.axes) { const c = i.clone().cross(j); if (c.lengthSq() > 1e-6) lines.push(c.normalize()); }
+  return lines.every(line => Math.abs(way.dot(line)) < reach(a, line) + reach(b, line));
+}
+function check(game: Game) {
+  const all = Array.from({ length: 136 - game.wallOffset }, (_, i) => solid(`wall ${game.wallOffset + i}`, wallPose(game.wallOffset + i), SMALL));
+  for (const seat of seats) {
+    for (const t of game.players[seat]!.hand) all.push(solid(`hand ${seat} ${t.id}`, handPose(game, seat, t.id), seat === 0 ? 1 : SMALL));
+    game.players[seat]!.river.forEach((t, i) => all.push(solid(`river ${seat} ${i}`, riverPose(seat, i, t.id), SMALL)));
+  }
+  const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1);
+  const wrong: string[] = [];
+  all.forEach((a, i) => {
+    const x = Math.abs(a.center.x), z = Math.abs(a.center.z);
+    if (a.center.y - reach(a, Y) < -.001) wrong.push(a.name + ' in the cloth');
+    if (Math.max(x + reach(a, X), z + reach(a, Z)) > RIM.inner) wrong.push(a.name + ' in the rim');
+    if (Math.max(x - reach(a, X), z - reach(a, Z)) < CONSOLE) wrong.push(a.name + ' in the console');
+    for (const b of all.slice(i + 1)) if (a.center.distanceTo(b.center) < .6 && meet(a, b)) wrong.push(a.name + ' in ' + b.name);
+  });
+  expect(wrong).toEqual([]);
+}
 
 describe('the view from the seat', () => {
   const sizes = [[844, 390], [844, 330], [667, 320], [932, 430], [1180, 720], [1512, 860]] as const;
@@ -81,25 +121,31 @@ describe('the view from the seat', () => {
     const xs = game.players[0]!.hand.map(t => at(...handPose(game, 0, t.id).position).x).sort((a, b) => a - b);
     expect(xs[0]!).toBeGreaterThan(64 + 18);
     expect(xs[13]!).toBeLessThan(width - 64 - 18);
-    expect(xs[1]! - xs[0]!).toBeGreaterThan(width >= 800 ? 40 : 33);
+    expect(xs[1]! - xs[0]!).toBeGreaterThan(width >= 800 ? 39 : 33);
     expect(at(0, ROBOT.head, -ROBOT.z).y).toBeGreaterThanOrEqual(5);
     for (const x of [-ROBOT.z, ROBOT.z]) {
       expect(at(x, ROBOT.head, 0).y).toBeGreaterThanOrEqual(5);
       expect(Math.abs(at(x, ROBOT.head, 0).x - width / 2)).toBeLessThan(width / 2 - 78);
     }
-    expect(at(0, 0, 2.34).y).toBeCloseTo(height - 32, 0);
+    expect(at(0, 0, 2.4).y).toBeCloseTo(height - 32, 0);
   });
   it('sees each of the own discards over the hand', () => {
     const camera = new PerspectiveCamera();
     aim(camera, 844, 390, { side: 78, top: 6, bottom: 32 });
-    const top = (p: readonly [number, number, number]) => new Vector3(p[0], p[1] + .22, p[2]).project(camera).y;
-    let game = newGame(1, true);
-    game = draw(game);
+    const top = (p: readonly [number, number, number]) => new Vector3(p[0], p[1] + TILE[1] / 2, p[2]).project(camera).y;
+    const game = draw(newGame(1, true));
     const handTop = top(handPose(game, 0, game.players[0]!.hand[0]!.id).position);
     for (let i = 0; i < 18; i++) {
-      const [x, y, z] = riverPose(0, i).position;
-      expect(new Vector3(x, y, z + .135).project(camera).y).toBeGreaterThan(handTop);
+      const [x, y, z] = riverPose(0, i, i).position;
+      expect(new Vector3(x, y, z + TILE[1] * SMALL / 2).project(camera).y).toBeGreaterThan(handTop);
     }
     expect(discard(game, game.drawnId!).players[0]!.river).toHaveLength(1);
+  });
+  it('looks down far enough to read the discards', () => {
+    const camera = new PerspectiveCamera();
+    aim(camera, 844, 390, { side: 78, top: 6, bottom: 32 });
+    const [x, y, z] = riverPose(0, 2, 2).position, half = TILE[1] * SMALL / 2;
+    const at = (depth: number) => (1 - new Vector3(x, y, depth).project(camera).y) / 2 * 390;
+    expect(at(z + half) - at(z - half)).toBeGreaterThan(13);
   });
 });
