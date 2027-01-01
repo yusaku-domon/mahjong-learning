@@ -32,4 +32,6 @@ npm run preview
 
 鳴き・和了判定・役・点数計算・局の進行は未実装です。対戦相手は打牌のみを行います。操作確認用の試作として利用してください。ブラウザーが WebGL に対応しない場合も、手牌一覧から操作できます。動きを減らす OS 設定では牌の移動アニメーションを省略します。
 
-GitHub Actions はテストとビルドを実行します。GitHub Pages への公開はまだ設定していません。
+GitHub Actions はテストとビルドを実行します。main への更新時に GitHub Pages へ自動公開します。
+
+公開先は https://yusaku-domon.github.io/mahjong-learning/ です。
