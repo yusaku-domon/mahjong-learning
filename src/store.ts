@@ -12,20 +12,21 @@ const MOST_RECORDS = 500;
 function read<T>(key: string): T | null {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') as T | null; } catch { return null; }
 }
-function write(key: string, value: unknown): void {
-  try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)); } catch { /* A private window may not keep anything. */ }
+/** Tells whether it was kept. */
+function write(key: string, value: unknown): boolean {
+  try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; /* A private window may not keep anything. */ }
 }
 export function loadSession(): Session | null {
   const kept = read<Session>(SESSION), game = kept?.hand?.game;
   return game?.players?.length === 4 && game.players.every(p => Array.isArray(p.melds)) && Array.isArray(kept!.hand.history) && (!kept!.match || Array.isArray(kept!.match.played)) ? kept : null;
 }
-export const saveSession = (session: Session | null): void => write(SESSION, session);
+export const saveSession = (session: Session | null): boolean => write(SESSION, session);
 /** What is missing or unknown is as usual. */
 export function loadSettings(): Settings {
   const kept = read<Partial<Settings>>(SETTINGS) ?? {}, options = { ...USUAL.options, ...kept.options };
   return { ...USUAL, ...kept, options: { ...options, rules: { ...USUAL.options.rules, ...options.rules } } };
 }
-export const saveSettings = (settings: Settings): void => write(SETTINGS, settings);
+export const saveSettings = (settings: Settings): boolean => write(SETTINGS, settings);
 export function loadRecords(): Entry[] {
   const kept = read<Entry[]>(RECORDS);
   return Array.isArray(kept) ? kept : [];
@@ -33,6 +34,7 @@ export function loadRecords(): Entry[] {
 /** Adds a match once, however often its end is looked at. */
 export function addRecord(entry: Entry): void {
   const kept = loadRecords();
-  if (!kept.some(e => e.id === entry.id)) write(RECORDS, [...kept, entry].slice(-MOST_RECORDS));
+  if (!kept.some(e => e.id === entry.id)) saveRecords([...kept, entry]);
 }
-export const clearRecords = (): void => write(RECORDS, null);
+export const saveRecords = (entries: readonly Entry[]): boolean => write(RECORDS, entries.slice(-MOST_RECORDS));
+export const clearRecords = (): boolean => write(RECORDS, null);

@@ -3,10 +3,12 @@ import { CALL_NAMES, displayHand, doraIndicators, doraOf, FACE_COUNT, faceName, 
 import type { Level } from './core/bot';
 import { handSeed, newMatch, settingOf, settle, type Match, type Options } from './core/match';
 import { Practice, type Advice, type Wait } from './core/practice';
-import { autoPanel, forgetPanel, helpPanel, homePage, menuPanel, practicePanel, recordPanel, replacePanel, settingsPanel, setupPanel, yakuPanel } from './panels';
+import { autoPanel, forgetPanel, helpPanel, homePage, installPanel, menuPanel, practicePanel, recordPanel, replacePanel, settingsPanel, setupPanel, yakuPanel } from './panels';
 import { entryOf } from './records';
+import { backupName, handOver, merge, MOST_BYTES, readBackup, writeBackup } from './backup';
+import { addableOn, keepOffline, switchOver } from './offline';
 import { finalPanel, resultPanel } from './result';
-import { addRecord, clearRecords, loadRecords, loadSession, loadSettings, saveSession, saveSettings, type Session, type Settings } from './store';
+import { addRecord, clearRecords, loadRecords, loadSession, loadSettings, saveRecords, saveSession, saveSettings, type Session, type Settings } from './store';
 import { mountScorePreview, SCORE_PANEL } from './scorePreview';
 import { TableScene } from './scene/table';
 import { loadTileFont } from './scene/tileFont';
@@ -38,11 +40,12 @@ find('#app').innerHTML = `
     <canvas id="table" aria-hidden="true"></canvas>
     <div id="over"></div>${SCORE_PANEL}
     <p id="news" class="unseen" aria-live="polite"></p>
+    <input id="file" type="file" accept=".json,application/json" hidden>
   </main>
-  <p class="turn-device">横長の画面で使います。<br>iPhoneは横に、Macは窓を横に広げてください。</p>`;
+  <p class="turn-device">横長の画面で使います。<br>iPhoneは横に、Macは窓を横に広げてください。<small>回らないときは、コントロールセンターで画面の向きのロックを外します。</small></p>`;
 const stage = find<HTMLElement>('#stage'), over = find<HTMLElement>('#over');
 
-type Panel = 'rivers' | 'auto' | 'menu' | 'result' | 'final' | 'yaku' | 'help' | 'record' | 'settings' | 'setup' | 'practice' | 'replace' | 'forget';
+type Panel = 'rivers' | 'auto' | 'menu' | 'result' | 'final' | 'yaku' | 'help' | 'record' | 'settings' | 'setup' | 'practice' | 'replace' | 'forget' | 'install';
 let settings: Settings = loadSettings();
 let practice = new Practice(1, null);
 /** The match that the hand belongs to, as it was before the hand. A practice hand has none. */
@@ -71,6 +74,11 @@ const TOO_SOON = 300;
 /** What is said while the tiles are dealt. */
 let dealing: string | null = null;
 let doraHidden = false;
+/** A newer version lies ready. It is told on the home page only, so that no match is cut off. */
+let fresh = false;
+/** What came of writing or reading the record. */
+let said = '';
+const addable = addableOn();
 
 const score = mountScorePreview(() => render());
 const font = loadTileFont();
@@ -160,11 +168,12 @@ function panelPage(name: Panel): string {
     case 'final': return finalPanel(after()!);
     case 'yaku': return yakuPanel(group, tile);
     case 'help': return helpPanel();
-    case 'record': return recordPanel(loadRecords());
+    case 'record': return recordPanel(loadRecords(), said);
     case 'settings': return settingsPanel(settings);
     case 'setup': return setupPanel(settings.options);
     case 'practice': return practicePanel();
     case 'replace': return left ? replacePanel(left) : '';
+    case 'install': return installPanel(addable!, loadRecords().length);
     case 'forget': return forgetPanel(loadRecords().length);
   }
 }
@@ -204,7 +213,7 @@ function write(html: string) {
 function render() {
   const { game, canAct, selected } = practice, panel = panels.at(-1);
   stage.classList.toggle('at-home', view === 'home');
-  if (view === 'home') { write(panel ? `<div class="veil"></div>${panelPage(panel)}` : `<div class="veil"></div>${homePage(loadSession(), loadRecords())}`); return; }
+  if (view === 'home') { write(panel ? `<div class="veil"></div>${panelPage(panel)}` : `<div class="veil"></div>${homePage(loadSession(), loadRecords(), fresh ? 'fresh' : addable)}`); return; }
   const indicators = doraIndicators(game).map(t => t.kind), best = advice(), auto = practice.autoWin || practice.quiet || practice.autoThrow;
   if (!practice.claim) choosing = false;
   // The console on the table shows these, but only as a picture.
@@ -540,7 +549,7 @@ const actions: Record<string, (button: HTMLElement) => void> = {
   book() { toggle('yaku'); },
   menu() { toggle('menu'); },
   tips() { change({ tips: !settings.tips }); news(settings.tips ? 'おすすめを出します。' : 'おすすめを出しません。'); },
-  open(button) { panels.push(button.dataset.panel as Panel); render(); },
+  open(button) { said = ''; panels.push(button.dataset.panel as Panel); render(); },
   close() { panels.pop(); pending = null; render(); },
   set(button) { choice(button.dataset.name!, button.dataset.value!); },
   group(button) { group = Number(button.dataset.han); render(); over.querySelector('.panel')!.scrollTop = 0; },
@@ -552,7 +561,13 @@ const actions: Record<string, (button: HTMLElement) => void> = {
   rematch() { startMatch(); },
   next() { const of = after(); if (!of) return; if (of.over) { panels = ['final']; render(); } else nextHand(of); },
   home() { goHome(); },
-  forget() { clearRecords(); panels = ['record']; render(); },
+  forget() { clearRecords(); said = '戦績を消しました。'; panels = ['record']; render(); },
+  switch() { switchOver(); },
+  write() {
+    const now = Date.now(), all = loadRecords();
+    void handOver(backupName(now), writeBackup(all, now)).then(how => { if (how) tell(`${all.length}回分を書き出しました。${how === 'saved' ? '「ダウンロード」にあります。' : ''}`); });
+  },
+  read() { file.click(); },
   end() {
     if (!practice.end()) return;
     const token = ++run;
@@ -593,6 +608,20 @@ const actions: Record<string, (button: HTMLElement) => void> = {
   rivers() { toggle('rivers'); },
   undo() { if (dealing === null && practice.undo()) { practice.autoThrow = false; panels = []; shout = null; keep(); render(); void play(++run); } },
 };
+
+/** Tells what came of a file, where the record is shown. */
+function tell(text: string) { said = text; render(); news(text); }
+const file = find<HTMLInputElement>('#file');
+file.addEventListener('change', async () => {
+  const [chosen] = file.files ?? [];
+  if (!chosen) return;
+  const more = chosen.size > MOST_BYTES ? null : readBackup(await chosen.text().catch(() => ''));
+  // The same file can be chosen again.
+  file.value = '';
+  if (!more) { tell('読み込めませんでした。このアプリで書き出したファイルを選んでください。'); return; }
+  const { all, added } = merge(loadRecords(), more);
+  tell(!saveRecords(all) ? '保存できませんでした。' : added ? `${added}回分を読み込みました。` : '新しい対局はありませんでした。');
+});
 
 let drag: { x: number; y: number; moved: boolean } | null = null;
 let dragged = false;
@@ -677,3 +706,4 @@ document.addEventListener('keydown', event => {
   } else if (event.key === 'Enter' && free) void throwChosen();
 });
 goHome();
+void keepOffline(() => { fresh = true; if (view === 'home') render(); });

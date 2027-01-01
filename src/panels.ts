@@ -1,5 +1,6 @@
 import { SEAT_NAMES, type Game } from './core/game';
 import { ranking, type Match, type Options } from './core/match';
+import type { Device } from './offline';
 import { summaryOf, type Entry } from './records';
 import type { Session, Settings } from './store';
 import { button, change, frame, LENGTHS, LEVELS, points, roundText, tone, windName, type Draw } from './words';
@@ -19,9 +20,12 @@ export function whereLeft({ match, hand }: Session): string {
   const { game } = hand;
   return `${LENGTHS[match.options.length]}　${roundText(game.round)}　${ranking({ points: game.points, first: match.first }).indexOf(0) + 1}位 ${points(game.points[0]!)}点`;
 }
-export function homePage(left: Session | null, entries: readonly Entry[]): string {
+/** What the home page has to tell: a new version lies ready, or the app could be put on the home screen. */
+export type Hint = 'fresh' | Device | null;
+const WHERE: Record<Device, string> = { phone: 'ホーム画面に', safari: 'Dockに', other: 'アプリとして' };
+export function homePage(left: Session | null, entries: readonly Entry[], hint: Hint): string {
   const sum = summaryOf(entries);
-  return `<section class="home" aria-label="ホーム"><div class="title"><h2>麻雀の学び場</h2><p>ロボット3人と打つ、四人麻雀です。</p></div>
+  return `<section class="home" aria-label="ホーム"><div class="title"><h2>麻雀の学び場</h2>${hint === 'fresh' ? button('switch', '新しい版があります。押すと切り替わります') : hint ? button('open', `${WHERE[hint]}追加すると、電波がなくても遊べます`, { data: { panel: 'install' } }) : '<p>ロボット3人と打つ、四人麻雀です。</p>'}</div>
     <div class="main-entries">${left ? `<button class="entry strong" data-action="resume" data-key="resume"><b>続きから</b><small>${whereLeft(left)}</small></button>` : ''}
       <button class="entry${left ? '' : ' strong'}" data-action="open" data-key="open-setup" data-panel="setup"><b>対局する</b><small>東風戦・半荘戦</small></button></div>
     <div class="entries">${entry('practice', '練習', 'リーチ・鳴き')}${entry('help', '遊び方', '流れと操作')}${entry('yaku', '役の一覧', `${YAKU.length}の役と例`)}${entry('record', '戦績', sum ? `${sum.matches}戦　平均${sum.place.toFixed(2)}位` : 'まだありません')}${entry('settings', '設定', '速さ・表示')}</div></section>`;
@@ -46,15 +50,25 @@ export function settingsPanel({ readings, tips, deal, speed }: Settings): string
     ${choose('readings', '牌の読み', readings, [[true, '出す'], [false, '出さない']], '手牌の下の読みがなです。')}
     ${choose('deal', '配牌', deal, [[true, '見せる'], [false, '省く']], 'サイコロから配り終わるまでの約8秒。')}`);
 }
-export function recordPanel(entries: readonly Entry[]): string {
+/** How the app is put where other apps are. */
+export function installPanel(device: Device, matches: number): string {
+  const steps = { phone: ['Safariの「共有」を押します。なければ「…」の中です。', '「ホーム画面に追加」を選び、「追加」を押します。', '次からは、ホーム画面のアイコンで開きます。'],
+    safari: ['Safariのメニューの「ファイル」を開きます。', '「Dockに追加」を選び、「追加」を押します。'], other: ['アドレス欄の右端の、追加の印を押します。', '「インストール」を押します。'] }[device];
+  return frame('install', WHERE[device] + '追加', `<ol class="steps">${steps.map(s => `<li>${s}</li>`).join('')}</ol>
+    ${device === 'other' ? '' : `<p>戦績と途中の対局は、自動では引き継がれません。${matches ? '戦績は、先にここで書き出し、追加したほうで読み込むと移せます。' : ''}</p>`}
+    ${matches && device !== 'other' ? `<div class="row">${button('open', '戦績を開く', { data: { panel: 'record' } })}</div>` : ''}`);
+}
+/** `said` is what came of writing or reading a file. */
+export function recordPanel(entries: readonly Entry[], said = ''): string {
   const sum = summaryOf(entries), percent = (n: number) => (n * 100).toFixed(1) + '%', most = Math.max(1, ...sum?.places ?? []);
-  if (!sum) return frame('record', '戦績', '<p>対局を最後まで打つと、ここに残ります。</p>');
+  const told = `<p class="told" role="status">${said}</p>`, read = button('read', '読み込む');
+  if (!sum) return frame('record', '戦績', `<p>対局を最後まで打つと、ここに残ります。書き出したファイルがあれば、読み込めます。</p><footer>${told}${read}</footer>`);
   const signed = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n).toFixed(1), day = (at: number) => { const d = new Date(at); return `${d.getMonth() + 1}/${d.getDate()}`; };
   const facts: [string, string][] = [['対局', `${sum.matches}回`], ['平均順位', sum.place.toFixed(2)], ['成績の合計', signed(sum.total)], ['和了率', percent(sum.wins)], ['ロンされた率', percent(sum.dealt)], ['リーチ率', percent(sum.riichi)], ['鳴いた局', percent(sum.open)], ['平均の和了', sum.gained ? points(sum.gained) + '点' : '—']];
   return frame('record', '戦績', `<dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     <div class="columns"><div><h3>順位の回数</h3><ol class="bars">${sum.places.map((n, i) => `<li><span>${i + 1}位</span><i style="width: calc((100% - 6.5em) * ${n / most})"></i><b>${n}回</b></li>`).join('')}</ol></div>
     <div><h3>最近の対局</h3><ol class="recent">${entries.slice(-10).reverse().map(e => `<li><span>${day(e.at)}</span><span>${LENGTHS[e.length]}・${LEVELS[e.level]}</span><b>${e.place}位</b><span>${points(e.points)}</span><span class="${tone(e.total)}">${signed(e.total)}</span></li>`).join('')}</ol></div></div>
-    <footer>${button('open', '戦績を消す', { data: { panel: 'forget' } })}</footer>`);
+    <footer>${told}${button('write', '書き出す')}${read}${button('open', '消す', { data: { panel: 'forget' } })}</footer>`);
 }
 export const forgetPanel = (count: number): string => frame('forget', '戦績を消しますか', `<p>${count}回分の戦績が消えます。元に戻せません。</p>
   <div class="row">${button('close', 'やめておく')}${button('forget', '消す', { strong: true })}</div>`, { close: null });
