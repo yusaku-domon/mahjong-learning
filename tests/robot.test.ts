@@ -112,6 +112,13 @@ describe.each(MOTIONS)('the motion %s', (_, length, pose) => {
     for (const key of ['head', 'support', 'table'] as const) expect(low[key], key).toBeGreaterThan(.02);
   });
 });
+describe('what is done in the game', () => it.each([['ponder', PONDER, ponder], ['ready', READY, ready], ['lost', LOST, lost], ['glad', GLAD, glad]] as const)('moves the arms the same backward, so that it can be cut short: %s', (_, length, pose) => {
+  for (let t = 0; t <= length / 2; t += .05) for (const side of SIDES) {
+    const a = pose(t).arms[side], b = pose(length - t).arms[side];
+    expect(a.wrist.distanceTo(b.wrist), `at ${t}`).toBeLessThan(1e-6);
+    for (const key of ['out', 'inward', 'forward', 'twist', 'open', 'flat', 'cup', 'slide'] as const) expect(a[key], `${key} at ${t}`).toBeCloseTo(b[key], 6);
+  }
+}));
 describe('gestures and applause', () => it('pass over the tiles on the table', () => {
   let low = 9;
   const boxes = [...LYING, ...Object.values(PLACES)].flatMap(p => [1, -1].map(sign => new Box3().setFromCenterAndSize(V(p.x * sign, p.y, p.z), V(TILE.w, TILE.h, TILE.d))));

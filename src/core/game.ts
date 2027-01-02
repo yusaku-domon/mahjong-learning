@@ -39,6 +39,8 @@ export type Result = Readonly<
   /** `ready` show their hands, as does the one who ended the hand with nine kinds. `mangan` threw only ones, nines and honors. */
   | { kind: 'draw'; reason: DrawReason; ready: readonly Seat[]; mangan: readonly Seat[]; by: Seat | null; changes: readonly number[] }
 >;
+/** Who pays for the win of others. Nobody is to be pitied when the learner has won. */
+export const payers = (result: Result): Seat[] => result.kind === 'draw' || result.wins.some(w => w.winner === 0) ? [] : ([1, 2, 3] as const).filter(seat => result.changes[seat]! < 0);
 export type Game = Readonly<{
   rules: Rules;
   round: Round;

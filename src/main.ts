@@ -1,5 +1,5 @@
 import './style.css';
-import { CALL_NAMES, displayHand, doraIndicators, doraOf, FACE_COUNT, faceName, faceOf, isFuriten, newGame, nextSlot, offered, waitsOf, wallOwner, withoutYaku, SEAT_NAMES, tileName, tileReading, type Call, type Game, type Lesson, type Seat, type Tile } from './core/game';
+import { CALL_NAMES, displayHand, doraIndicators, doraOf, FACE_COUNT, faceName, faceOf, isFuriten, newGame, nextSlot, offered, payers, waitsOf, wallOwner, withoutYaku, SEAT_NAMES, tileName, tileReading, type Call, type Game, type Lesson, type Seat, type Tile } from './core/game';
 import type { Level } from './core/bot';
 import { handSeed, newMatch, settingOf, settle, type Match, type Options } from './core/match';
 import { Practice, type Advice, type Wait } from './core/practice';
@@ -308,6 +308,7 @@ async function end(token: number) {
   if (done?.over) addRecord(entryOf(done, Date.now()));
   page = 0;
   if (result?.kind === 'win') {
+    for (const seat of payers(result)) scene?.lost(seat);
     for (const { winner } of result.wins) {
       if (winner === 0) scene?.cheer(); else scene?.glad(winner);
       await callOut(winner, result.from === null ? 'ツモ' : 'ロン', winner === 0 ? 2600 : 1300);
@@ -361,7 +362,9 @@ async function play(token: number) {
       if (token === run && !practice.canAct && !practice.finished) await beat(90);
     } else {
       const thrown = game.players[before.turn]!.river.at(-1)!;
-      await Promise.all([scene?.fly(hands!.get(thrown.id) ?? null, 'river-' + thrown.id, { ...PUT_DOWN, by: before.turn }), glimpse(declared ? 1000 : 400)]);
+      const lands = scene?.fly(hands!.get(thrown.id) ?? null, 'river-' + thrown.id, { ...PUT_DOWN, by: before.turn });
+      if (declared) void lands?.then(() => { if (token === run) scene?.ready(before.turn); });
+      await Promise.all([lands, glimpse(declared ? 1000 : 400)]);
       if (before.turn !== 0 && token === run) await beat(PAUSE);
       if (declared) { shout = null; if (token === run) render(); }
     }

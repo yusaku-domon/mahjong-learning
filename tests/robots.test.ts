@@ -200,10 +200,22 @@ describe('the gestures', () => {
     for (const [key, gap] of [['tiles', .03], ['table', .03], ['own arms', .005], ['neighbors', .1], ['head', .02]] as const) expect(low.all[key]?.[0] ?? 9, `${key} ${low.all[key]?.[1]}`).toBeGreaterThan(gap);
   };
   it('pass the time over the tiles', () => doing(robots => robots.wait(true, 1000), 60, 4), 20_000);
+  it('lean over the tiles after riichi', () => doing(robots => ([1, 2, 3] as const).forEach(seat => robots.ready(seat, 1000)), 4, 1), 20_000);
+  it('hang their arms beside the table after a loss', () => doing(robots => ([1, 2, 3] as const).forEach(seat => robots.lost(seat, 1000)), 6, 1), 20_000);
+  it('leave room for the hands of the others, also when someone leans over the table', () => {
+    const low = new Lowest(), leaning = new Set<Object3D>();
+    play(2027, (robots, { kind, seat, others }, tile, u, now) => {
+      if (kind === 'throw' && seat && u === 1 && !leaning.has(tile)) { leaning.add(tile); robots.ready(seat, now); }
+      measure(low, robots, others, `${kind} ${seat} at ${u.toFixed(2)}, ${Math.round(now)}`);
+    }, 4);
+    expect(leaning.size).toBeGreaterThan(20);
+    expect(low.all.tiles![0], low.all.tiles![1]).toBeGreaterThan(-.012);
+    for (const key of ['own arms', 'table', 'neighbors', 'head']) expect(low.all[key]![0], `${key} ${low.all[key]![1]}`).toBeGreaterThan(.005);
+  }, 20_000);
   it('clap over the tiles', () => doing(robots => robots.cheer(4, 1.25, 1000), 5, 1), 20_000);
 });
 describe('the robots by themselves', () => {
-  type Shown = [{ happy: number; dots: number }, number, number | null];
+  type Shown = [{ happy: number; dots: number; lid: number; slant: number }, number, number | null];
   const face = (robots: SeatRobots, i: number) => (robots.players[i]!.robot.screen as unknown as { shown: Shown }).shown;
   /** Goes on for so many seconds, and tells for how many of them something new was to be seen. */
   const run = (robots: SeatRobots, from: number, seconds: number, each: (now: number) => void = () => {}) => {
@@ -274,6 +286,16 @@ describe('the robots by themselves', () => {
     for (const i of [0, 1, 2]) { expect(happy[i]).toBeGreaterThan(.95); expect(words[i]).toBeGreaterThan(1); }
     run(robots, 9600, 4);
     for (const i of [0, 1, 2]) expect(face(robots, i)[0].happy + Number(face(robots, i)[2] !== null)).toBe(0);
+  });
+  it('lower their lids after riichi and a loss, each in its own way, and open them again', () => {
+    for (const [start, sign] of [['ready', 1], ['lost', -1]] as const) {
+      const robots = new SeatRobots();
+      robots[start](2, 1000);
+      run(robots, 1000, 1.6);
+      expect([0, 1, 2].map(i => face(robots, i)[0].lid > .3 && face(robots, i)[0].slant * sign > .3)).toEqual([false, true, false]);
+      run(robots, 2600, 6);
+      expect([face(robots, 1)[0].lid, face(robots, 1)[0].slant]).toEqual([0, 0]);
+    }
   });
   it('lets only the winner be glad', () => {
     const robots = new SeatRobots();

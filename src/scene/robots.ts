@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Seat } from '../core/game';
 import { gripFor, HOLD, within, workSlide } from '../robot/arm';
-import { clapLength, gestures, glad, GLAD, over as across, rest, WAITING, type ArmPose, type Pose } from '../robot/motion';
+import { clapLength, gestures, glad, GLAD, lost, LOST, over as across, ready, READY, rest, WAITING, type ArmPose, type Pose } from '../robot/motion';
 import { Robot, RobotLook } from '../robot/robot';
 import { blinkAt, Screen } from '../robot/screen';
 import { around, POLE, SIDES, type Side } from '../robot/shape';
@@ -192,6 +192,10 @@ export class SeatRobots {
   idle(now: number) { return this.waits !== null && !this.players.some(p => p.busy(now)); }
   cheer(times: number, pace: number, now: number) { this.wait(false, now); this.players.forEach((p, i) => p.act(t => SEATED.clap(t, times), clapLength(times), now + i * 90, pace, true)); }
   glad(seat: Seat, now: number) { this.wait(false, now); this.of(seat)?.act(glad, GLAD, now); }
+  /** Has declared riichi, and leans over the table. */
+  ready(seat: Seat, now: number) { this.of(seat)?.act(ready, READY, now); }
+  /** Has to pay for the win of another one. */
+  lost(seat: Seat, now: number) { this.wait(false, now); this.of(seat)?.act(lost, LOST, now); }
   /** Whether more is to come, and whether a new picture is needed. */
   update(now: number): { more: boolean; changed: boolean } {
     while (this.due !== null && now >= this.due) { const { seat, at, length } = WAITING[this.waits!.next++]!; const p = this.of(seat); if (p && !p.busy(now)) p.act(at, length, now); }

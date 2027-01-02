@@ -169,14 +169,14 @@ export function ponder(t: number, side: Side = 'right', aside = 0): Pose {
 /** Declares riichi: both shoulders go down, the hands come forward, and the head leans over the table. */
 export const READY = 3.2;
 export function ready(t: number): Pose {
-  const low = held(t, READY, .8, .9), leans = ease((t - .15) / .4) * (1 - ease((t - READY + .9) / .8)) + .35 * pulse(t, .35, .85);
-  const arm = over(REST, { ...REST, wrist: V(2.75, -1, 1.5), forward: .55, inward: .2, open: 0, slide: 1 }, low, false);
+  const low = held(t, READY, .8, .8), leans = ease((t - .15) / .4) * (1 - ease((t - READY + .9) / .8)) + .35 * pulse(t, .35, .85);
+  const arm = over(REST, { ...REST, wrist: V(2.6, -1, 1.15), out: 2.6, forward: .55, inward: .2, open: 0, slide: 1 }, low, false);
   return { ...rest, pitch: .085 * leans, arms: both(() => ({ ...arm, slide: low })), eyes: { ...CALM, y: 10 * leans, lid: .36 * low, slant: .5 * low } };
 }
 /** Has lost: the arms hang down, the head sinks and sways, and sighs once. */
 export const LOST = 5;
 export function lost(t: number): Pose {
-  const down = held(t, LOST, 1.1, 1.2), sighs = pulse(t, 1.9, 3.3), sways = Math.sin((t - .5) * 2.4) * down;
+  const down = held(t, LOST, 1.1, 1.1), sighs = pulse(t, 1.9, 3.3), sways = Math.sin((t - .5) * 2.4) * down;
   const arm = over(REST, { ...REST, wrist: V(2.9, -1.2, .35), open: .9 }, down, false);
   return { ...rest, pitch: .1 * down + .03 * sighs, roll: .035 * down + .012 * sways, swing: .012 * sways, arms: both(() => ({ ...arm, slide: down })), eyes: { ...CALM, y: 26 * down + 6 * sighs, lid: .42 * down + .1 * sighs, slant: -.55 * down } };
 }
