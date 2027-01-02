@@ -9,14 +9,16 @@ import { kindsOf, YAKU } from './yaku';
 /** The pages around the table: what to play, how it is played, and what was played. */
 type Choice<T> = readonly [value: T, label: string];
 /** A row of buttons of which one is on. */
-const choose = <T extends string | boolean | number>(name: string, label: string, now: T, all: readonly Choice<T>[], note = '') =>
+export const choose = <T extends string | boolean | number>(name: string, label: string, now: T, all: readonly Choice<T>[], note = '') =>
   `<div class="choice"><span id="of-${name}">${label}${note && `<small>${note}</small>`}</span><div class="options" role="group" aria-labelledby="of-${name}">${all.map(([value, text]) =>
     `<button data-action="set" data-key="${name}-${value}" data-name="${name}" data-value="${value}" aria-pressed="${value === now}">${text}</button>`).join('')}</div></div>`;
 export const speedText = (speed: number): string => `${speed.toFixed(2).replace(/0$/, '')}倍`;
 /** How far along the slider a speed is. */
 export const speedPlace = (speed: number): string => `${(speed - SPEED.min) / (SPEED.max - SPEED.min) * 100}%`;
+/** The settings that all games share. */
+export const speedPanel = (speed: number): string => frame('settings', '設定', speedChoice(speed));
 /** Any speed by the slider, or one of the usual ones by its button. */
-function speedChoice(speed: number): string {
+export function speedChoice(speed: number): string {
   const step = (by: number, sign: string, name: string) => `<button class="step" data-action="faster" data-key="faster-${by}" data-by="${by}" aria-label="${name}" ${speed === (by < 0 ? SPEED.min : SPEED.max) ? 'disabled' : ''}>${sign}</button>`;
   return `<div class="choice speed" role="group" aria-labelledby="of-speed"><span><span id="of-speed">ロボットの速さ</span><b>${speedText(speed)}</b><small>3人の番の速さです。</small></span><div>
     <div class="slide">${step(-1, '−', '遅くする')}<input type="range" data-key="speed" min="${SPEED.min}" max="${SPEED.max}" step="${SPEED.step}" value="${speed}" style="--at: ${speedPlace(speed)}" aria-labelledby="of-speed" aria-valuetext="${speedText(speed)}">${step(1, '+', '速くする')}</div>
@@ -33,12 +35,20 @@ export function whereLeft({ match, hand }: Session): string {
 /** What the home page has to tell: a new version lies ready, or the app could be put on the home screen. */
 export type Hint = 'fresh' | Device | null;
 const WHERE: Record<Device, string> = { phone: 'ホーム画面に', safari: 'Dockに', other: 'アプリとして' };
-export function homePage(left: Session | null, entries: readonly Entry[], hint: Hint): string {
+/** One game on the page of all games: its name, what it is like, and some of its tiles. */
+export type Offer = Readonly<{ name: string; label: string; note: string; left: string; faces: readonly number[] }>;
+/** All games, and what there is to know before one is chosen. */
+export function shelfPage(offers: readonly Offer[], hint: Hint, tile: Draw): string {
+  return `<section class="home shelf" aria-label="ゲームを選ぶ"><div class="title"><h2>ゲームを選ぶ</h2>${hint === 'fresh' ? button('switch', '新しい版があります。押すと切り替わります') : hint ? button('open', `${WHERE[hint]}追加すると、電波がなくても遊べます`, { data: { panel: 'install' } }) : '<p>ロボット3人と、同じ卓で遊びます。</p>'}</div>
+    <div class="games">${offers.map(({ name, label, note, left, faces }) => `<button class="entry game" data-action="game" data-key="game-${name}" data-name="${name}"><span class="row" aria-hidden="true">${faces.map(f => tile(f)).join('')}</span><b>${label}</b><small>${note}</small>${left ? `<em>${left}</em>` : ''}</button>`).join('')}</div>
+    ${button('open', '設定', { data: { panel: 'settings' } })}</section>`;
+}
+export function homePage(left: Session | null, entries: readonly Entry[]): string {
   const sum = summaryOf(entries);
-  return `<section class="home" aria-label="ホーム"><div class="title"><h2>麻雀の学び場</h2>${hint === 'fresh' ? button('switch', '新しい版があります。押すと切り替わります') : hint ? button('open', `${WHERE[hint]}追加すると、電波がなくても遊べます`, { data: { panel: 'install' } }) : '<p>ロボット3人と打つ、四人麻雀です。</p>'}</div>
+  return `<section class="home" aria-label="ホーム"><div class="title"><h2>麻雀</h2><p>ロボット3人と打つ、四人麻雀です。</p></div>
     <div class="main-entries">${left ? `<button class="entry strong" data-action="resume" data-key="resume"><b>続きから</b><small>${whereLeft(left)}</small></button>` : ''}
       <button class="entry${left ? '' : ' strong'}" data-action="open" data-key="open-setup" data-panel="setup"><b>対局する</b><small>東風戦・半荘戦</small></button></div>
-    <div class="entries">${entry('practice', '練習', 'リーチ・鳴き')}${entry('help', '遊び方', '流れと操作')}${entry('yaku', '役の一覧', `${YAKU.length}の役と例`)}${entry('record', '戦績', sum ? `${sum.matches}戦　平均${sum.place.toFixed(2)}位` : 'まだありません')}${entry('settings', '設定', '速さ・表示')}</div></section>`;
+    <div class="entries">${entry('practice', '練習', 'リーチ・鳴き')}${entry('help', '遊び方', '流れと操作')}${entry('yaku', '役の一覧', `${YAKU.length}の役と例`)}${entry('record', '戦績', sum ? `${sum.matches}戦　平均${sum.place.toFixed(2)}位` : 'まだありません')}${entry('settings', '設定', '速さ・表示')}</div>${button('shelf', 'ゲームを選ぶ')}</section>`;
 }
 export function setupPanel({ length, level, rules }: Options): string {
   return frame('setup', '対局する', `
@@ -66,7 +76,7 @@ export function installPanel(device: Device, matches: number): string {
     safari: ['Safariのメニューの「ファイル」を開きます。', '「Dockに追加」を選び、「追加」を押します。'], other: ['アドレス欄の右端の、追加の印を押します。', '「インストール」を押します。'] }[device];
   return frame('install', WHERE[device] + '追加', `<ol class="steps">${steps.map(s => `<li>${s}</li>`).join('')}</ol>
     ${device === 'other' ? '' : `<p>戦績と途中の対局は、自動では引き継がれません。${matches ? '戦績は、先にここで書き出し、追加したほうで読み込むと移せます。' : ''}</p>`}
-    ${matches && device !== 'other' ? `<div class="row">${button('open', '戦績を開く', { data: { panel: 'record' } })}</div>` : ''}`);
+    ${matches && device !== 'other' ? `<div class="row">${button('records', '麻雀の戦績を開く')}</div>` : ''}`);
 }
 /** `said` is what came of writing or reading a file. */
 export function recordPanel(entries: readonly Entry[], said = ''): string {

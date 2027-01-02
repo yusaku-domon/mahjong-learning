@@ -38,11 +38,14 @@ export class Room {
   private bets: THREE.Mesh[];
   private keep<T extends { dispose(): void }>(x: T): T { this.things.push(x); return x; }
   private mirror: THREE.WebGLRenderTarget | null = null;
+  /** What only mahjong needs: the trays with the sticks, and the console. */
+  private mahjong = new THREE.Group();
   constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer) {
     const standard = (o: THREE.MeshStandardMaterialParameters) => this.keep(new THREE.MeshStandardMaterial(o));
     const add = (g: THREE.BufferGeometry, m: THREE.Material | THREE.Material[], x = 0, y = 0, z = 0) => {
-      const o = new THREE.Mesh(this.keep(g), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; this.group.add(o); return o;
+      const o = new THREE.Mesh(this.keep(g), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; into.add(o); return o;
     };
+    let into = this.group;
     const map = (c: HTMLCanvasElement, color: boolean, repeat = 1) => {
       const t = this.keep(new THREE.CanvasTexture(c));
       if (color) t.colorSpace = THREE.SRGBColorSpace;
@@ -61,6 +64,7 @@ export class Room {
     })));
     add(new THREE.BoxGeometry(5.3, .5, 5.3), dark, 0, -.42);
     add(new THREE.BoxGeometry(1.5, 1.1, 1.5), dark, 0, -1.1);
+    into = this.mahjong;
     // A tray with point sticks on the right of each player, let into the wood.
     const hollow = document.createElement('canvas');
     hollow.width = 256;
@@ -107,6 +111,8 @@ export class Room {
     const top = add(new THREE.PlaneGeometry(1.14, 1.14), standard({ color: 0x050706, emissive: 0xffffff, emissiveMap: this.screenMap, roughness: .2, envMapIntensity: .3, toneMapped: false }), 0, .117);
     top.rotation.x = -Math.PI / 2; top.castShadow = false;
     this.console = top.material as THREE.MeshStandardMaterial;
+    into = this.group;
+    this.group.add(this.mahjong);
     // A dim room: what the lamp does not reach stays quiet.
     const floor = add(new THREE.CircleGeometry(14, 48), standard({ color: 0x4a3a2e, roughness: .95 }), 0, -1.65);
     floor.rotation.x = -Math.PI / 2; floor.castShadow = false;
@@ -130,6 +136,8 @@ export class Room {
     this.mirror = surroundings(this.renderer);
     this.scene.environment = this.mirror.texture;
   }
+  /** Whether the things for mahjong are on the table. */
+  set forMahjong(on: boolean) { this.mahjong.visible = on; }
   /** The console is dark while nobody plays. Tells whether that is new. */
   light(on: boolean): boolean {
     const was = this.console.emissiveIntensity;

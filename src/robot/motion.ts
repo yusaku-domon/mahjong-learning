@@ -218,6 +218,25 @@ export function startle(t: number): Pose {
   return { ...rest, pitch: -.09 * back, hang: { reach: -.34 * back, lift: .3 * back, side: trembles }, arms: both(arm), eyes: { ...CALM, y: -16 * back } };
 }
 
+/** Thinks for a moment: the head tilts, and the points of a thought appear. */
+export const THINK = 1.5;
+export function think(t: number): Pose {
+  const on = held(t, THINK, .3, .3);
+  return { ...rest, pitch: -.02 * on, roll: .04 * on, eyes: { ...CALM, y: -12 * on, lid: .2 * on, dots: on * Math.min(3, 1 + t * 2.2) } };
+}
+/** Is pleased: bounces twice on its support, with smiling eyes. */
+export const PLEASED = 1.7;
+export function pleased(t: number): Pose {
+  const on = held(t, PLEASED, .25, .4), hops = Math.sin(t * Math.PI * 2 / .6) ** 2 * on;
+  return { ...rest, hang: { lift: .14 * hops, sway: .03 * Math.sin(t * Math.PI * 2 / 1.2) * on }, eyes: { ...CALM, happy: on } };
+}
+/** Is sorry: the head sinks a little and is shaken once. */
+export const SORRY = 1.7;
+export function sorry(t: number): Pose {
+  const on = held(t, SORRY, .35, .5);
+  return { ...rest, pitch: .07 * on, yaw: .05 * Math.sin(t * Math.PI * 2 / .85) * on, hang: { lift: -.12 * on }, eyes: { ...CALM, y: 16 * on, lid: .34 * on, slant: -.5 * on } };
+}
+
 /** What the robots do while the learner thinks: nothing at first, and then one of them something small, less and less often. */
 /** The player across, who is seen best, is the first to think, and to be bored when it takes long. The others use the hand that is nearer to the middle of the picture. */
 export const WAITING = (() => {

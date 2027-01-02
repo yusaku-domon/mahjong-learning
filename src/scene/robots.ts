@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Seat } from '../core/game';
 import { gripFor, HOLD, within, workSlide } from '../robot/arm';
-import { clapLength, gestures, glad, GLAD, lost, LOST, over as across, ready, READY, rest, startle, STARTLE, WAITING, type ArmPose, type Pose } from '../robot/motion';
+import { clapLength, gestures, glad, GLAD, lost, LOST, over as across, pleased, PLEASED, ready, READY, rest, sorry, SORRY, startle, STARTLE, think, THINK, WAITING, type ArmPose, type Pose } from '../robot/motion';
 import { Robot, RobotLook } from '../robot/robot';
 import { blinkAt, Screen } from '../robot/screen';
 import { POLE } from '../robot/hold';
@@ -17,6 +17,9 @@ type Arm = { from: ArmPose; began: number; lasts: number; load: readonly THREE.O
 type Gesture = { at: (t: number) => Pose; length: number; began: number; pace: number; words: boolean; sudden: boolean };
 /** All that the head does, and from where on a difference no longer shows. */
 const ENOUGH = { pitch: .0005, yaw: .0005, roll: .0005, swing: .0005, happy: .01, gaze: .3, y: .3, lid: .005, slant: .01, dots: .05, aside: .01, lift: .0005, side: .0005, reach: .0005, sway: .0002 } as const, HEAD = Object.keys(ENOUGH) as (keyof typeof ENOUGH)[];
+/** The short things that a robot does on its own account. */
+const MOTIONS = { think: [think, THINK], pleased: [pleased, PLEASED], sorry: [sorry, SORRY], startle: [startle, STARTLE] } as const;
+export type Motions = keyof typeof MOTIONS;
 type Head = Record<keyof typeof ENOUGH, number>;
 const HALF = TILE.map(n => n / 2 / ROBOT.scale), BACK = 420;
 /** How high a wrist is that passes over the tiles on the table. */
@@ -34,6 +37,8 @@ const BEHIND = ROBOT.z / ROBOT.scale - POLE.z;
 export const TRACK = around({ wide: BEHIND, back: -BEHIND, front: 3.6, bend: 1.6 });
 /** How a robot rides along the rail toward its tile: so much of the way, at most `most`. A neighbor that it comes near to, by `from` or more, gives way by `give` of that. `time` is how soon they get there, in seconds. */
 const RIDE = { share: .17, most: .4, from: .16, give: .6, time: .17 } as const;
+/** How far a robot leans over the table for a tile that its arm does not reach: in steps, at most `most`. It goes up a little, above the tiles at its edge, and the elbow may come in by `inward`. */
+const BOW = { step: .1, most: 2, up: .17, inward: .5, time: .17, ahead: .3 } as const;
 /** How far a hand keeps from the corners of the table while all are dealt tiles. */
 const ASIDE = 1;
 /** The nearest place on the own side of the table, seen from the seat. There no hand gets in the way of a neighbor. */
@@ -64,6 +69,13 @@ class Player {
   yields: { ride: number; looks: number } | null = null;
   private ride = 0;
   private speed = 0;
+  /** How far it leans over the table, and is to lean, where that is done at all. */
+  leaning = false;
+  private bow = 0;
+  /** Where its tiles will be. */
+  private goal: readonly Placed[] = [];
+  private bent = 0;
+  private bends = 0;
   constructor(readonly seat: Exclude<Seat, 0>, look: RobotLook) {
     const { group } = this.robot = new Robot(look, new Screen(), ROBOT.hand);
     group.position.set(...atSeat(seat, 0, ROBOT.y, ROBOT.z));
@@ -77,35 +89,47 @@ class Player {
     this.show(0);
   }
   /** Where the hand has to be for a tile, as the arm of a side sees it. */
-  private grasp(load: readonly Placed[], side: Side): { pose: ArmPose; away: number; x: number } {
+  private grasp(load: readonly Placed[], side: Side, bent = this.bent): { pose: ArmPose; away: number; x: number } {
     const all = load.map(({ position, quaternion, scale }) => {
       const m = new THREE.Matrix4().makeRotationFromQuaternion(this.turned.clone().multiply(quaternion)).elements, half = (axis: 1 | 2) => [0, 1, 2].reduce((sum, i) => sum + Math.abs(m[i * 4 + axis]!) * HALF[i]! * scale.x, 0);
       return { at: position.clone().applyMatrix4(this.into), high: half(1), deep: half(2) };
     });
-    const middle = all.reduce((sum, { at }) => sum.add(at), new THREE.Vector3()).divideScalar(all.length), deep = Math.max(...all.map(({ at, deep }) => Math.abs(at.z - middle.z) + deep)), top = Math.max(...all.map(({ at, high }) => at.y + high), ...load.map(({ position }) => (ledge(position) - ROBOT.y) / ROBOT.scale));
+    const middle = all.reduce((sum, { at }) => sum.add(at), new THREE.Vector3()).divideScalar(all.length), deep = Math.max(...all.map(({ at, deep }) => Math.abs(at.z - middle.z) + deep)), top = Math.max(...all.map(({ at, high }) => at.y + high), ...load.map(({ position }) => ((this.leaning ? 0 : ledge(position)) - ROBOT.y) / ROBOT.scale));
     // While all are dealt tiles, several at a time, each hand keeps to its side. A tile is held by its upper edge, as the tiles beside it leave no room for fingers.
-    const { x, z } = load.length > 1 ? ownSide(middle) : middle, wanted = new THREE.Vector3((x - this.ride) * (side === 'right' ? 1 : -1), top + HOLD * ROBOT.hand, z), out = Math.max(1.6, Math.min(2.8, wanted.x + 2.55)), slide = workSlide(wanted, out), nearest = within(wanted, out, slide), away = nearest.distanceTo(wanted);
+    const { x, z } = load.length > 1 && !this.leaning ? ownSide(middle) : middle, wanted = new THREE.Vector3((x - this.ride) * (side === 'right' ? 1 : -1), top + HOLD * ROBOT.hand - BOW.up * bent, z - bent), out = Math.max(1.6, Math.min(2.8, wanted.x + 2.55 - BOW.inward * Math.min(1, bent))), slide = workSlide(wanted, out), nearest = within(wanted, out, slide), away = nearest.distanceTo(wanted);
     // A hand that does not get there stays above what lies on the table.
     const wrist = away ? within(nearest.add(new THREE.Vector3(0, Math.min(.5, away * .7), 0)), out, slide) : nearest;
+    // The arm is told where the hand is before the head leans.
+    wrist.z += bent; wrist.y += BOW.up * bent;
     // A tile that is too far away comes to the hand, or is tossed the rest of the way.
     return { pose: { wrist, out, inward: 0, forward: 0, twist: 0, open: gripFor(deep / ROBOT.hand + .1 * Math.min(1, away / .3)), flat: 0, cup: 0, slide, along: 0 }, away, x: middle.x - this.ride };
   }
   /** Lets a hand go for tiles, and then follow them. */
   take(load: readonly THREE.Object3D[], to: readonly Placed[], now: number, lasts: number) {
     // The place in front of the player counts more: there a tile is always in the hand.
-    const cost = (side: Side) => [load, to].reduce((sum, tiles) => { const { away, pose } = this.grasp(tiles, side); return sum + away * (1 + 4 * Number(near(tiles))) - .04 * pose.wrist.x; }, 0);
+    const cost = (side: Side) => [load, to].reduce((sum, tiles) => { const { away, pose } = this.grasp(tiles, side, this.leaning ? this.bowFor(tiles, side) : this.bent); return sum + away * (1 + 4 * Number(near(tiles))) - .04 * pose.wrist.x; }, 0);
     const side = cost('right') <= cost('left') ? 'right' : 'left';
     this.calm(now);
     for (const one of SIDES) if (this.arms[one].load) this.send(one, null, now, this.back);
     this.send(side, load, now, lasts);
+    this.goal = to;
+    this.bow = this.bowFor(load, side);
     // While all are dealt tiles, everyone stays in place.
     const x = [load, to].reduce((sum, tiles) => sum + this.grasp(tiles, side).x + this.ride, 0) / 2;
     this.lean = load.length > 1 ? 0 : Math.max(-RIDE.most, Math.min(RIDE.most, x * RIDE.share));
   }
+  /** How far it has to lean over the table for tiles. */
+  private bowFor(load: readonly Placed[], side: Side): number {
+    let bow = 0;
+    while (this.leaning && bow < BOW.most && this.grasp(load, side, bow).away > .01) bow = Math.min(BOW.most, bow + BOW.step);
+    return bow;
+  }
+  /** How much a hand falls short of a tile that is lifted by so much, however far the robot leans. */
+  short({ position, ...rest }: Placed, lift = 0): number { const tile = { ...rest, position: position.clone().setY(position.y + lift) }; const away = Math.min(...SIDES.map(side => this.grasp([tile], side, this.bowFor([tile], side)).away)) * ROBOT.scale; return away > .01 ? away + .15 : 0; }
   get holds() { return SIDES.some(side => this.arms[side].load !== null); }
   private send(side: Side, load: Arm['load'], now: number, lasts: number) { Object.assign(this.arms[side], { from: unwound(this.arms[side].shown), began: now, lasts, load }); }
   /** Lets go of tiles that have arrived. */
-  release(tile: THREE.Object3D, now: number) { for (const side of SIDES) if (this.arms[side].load?.at(-1) === tile) { this.send(side, null, now, this.back); this.lean = 0; } }
+  release(tile: THREE.Object3D, now: number) { for (const side of SIDES) if (this.arms[side].load?.at(-1) === tile) { this.send(side, null, now, this.back); this.lean = this.bow = 0; } }
   /** Does something by itself. What it did before ends where it is. */
   act(at: Gesture['at'], length: number, now: number, pace = 1, words = false, sudden = false) {
     this.stop(now);
@@ -143,6 +167,19 @@ class Player {
       if (Math.abs(this.ride - wanted) < .0005 && Math.abs(this.speed) < .005) { this.ride = wanted; this.speed = 0; } else more = true;
       changed = true;
     }
+    // It goes back with the tile, as the arm would run into the screen: so it is ahead of it on the way.
+    const busy = this.leaning ? SIDES.find(side => this.arms[side].load) : undefined;
+    if (busy && now >= this.arms[busy].began + this.arms[busy].lasts) {
+      const load = this.arms[busy].load!;
+      this.bow = Math.min(this.bowFor(load, busy), Math.max(this.bowFor(this.goal, busy), this.bowFor(load.map((one, i) => ({ ...one, position: one.position.clone().lerp(this.goal[i]!.position, BOW.ahead), quaternion: one.quaternion, scale: one.scale })), busy)));
+    }
+    if (this.bent !== this.bow || this.bends) {
+      const pull = 2 / (BOW.time * Math.max(.6, this.back / BACK)), gap = this.bent - this.bow, push = (this.bends + pull * gap) * dt, fade = Math.exp(-pull * dt);
+      this.bent = this.bow + (gap + push) * fade;
+      this.bends = (this.bends - pull * push) * fade;
+      if (Math.abs(this.bent - this.bow) < .0005 && Math.abs(this.bends) < .005) { this.bent = this.bow; this.bends = 0; } else more = true;
+      changed = true;
+    }
     if (this.yields && !this.gesture) Object.assign(goal, { yaw: .05 * this.yields.looks, gaze: 26 * this.yields.looks });
     for (const side of SIDES) {
       const arm = this.arms[side], sign = side === 'right' ? 1 : -1, s = arm.lasts ? Math.min(1, (now - arm.began) / arm.lasts) : 1, held = arm.load && this.grasp(arm.load, side), own = pose.arms[side];
@@ -167,7 +204,7 @@ class Player {
   }
   private show(blink: number, words: number | null = null) {
     const { pitch, yaw, roll, swing, lift, side, reach, sway, ...eyes } = this.head;
-    this.robot.rig.pose({ pitch, yaw, roll, swing, ride: this.ride, hang: { lift, side, reach, sway }, arms: { right: this.arms.right.shown, left: this.arms.left.shown }, eyes: rest.eyes });
+    this.robot.rig.pose({ pitch, yaw, roll, swing, ride: this.ride, hang: { lift: lift + BOW.up * this.bent, side, reach: reach + this.bent, sway }, arms: { right: this.arms.right.shown, left: this.arms.left.shown }, eyes: rest.eyes });
     this.robot.screen.show(eyes, blink, words);
   }
 }
@@ -189,6 +226,10 @@ export class SeatRobots {
     this.rail.position.y = ROBOT.y;
     this.rail.scale.setScalar(ROBOT.scale);
   }
+  set leaning(on: boolean) { for (const p of this.players) p.leaning = on; }
+  short(seat: Seat, tile: Placed, lift: number): number { return this.of(seat)?.short(tile, lift) ?? 0; }
+  /** Lets one robot do something short. The pastime of all ends with it. */
+  act(seat: Seat, motion: Motions, now: number) { const [at, length] = MOTIONS[motion]; this.wait(false, now); this.of(seat)?.act(at, length, now, 1, false, motion === 'startle'); }
   private of(seat: Seat) { return this.players[seat - 1]; }
   take(seat: Seat, ...rest: Parameters<Player['take']>) { this.of(seat)?.take(...rest); }
   release(tile: THREE.Object3D, now: number) { for (const p of this.players) p.release(tile, now); }
