@@ -15,19 +15,26 @@ function lengthFor(far: number, beside: number, aside: number, out: number): num
   const least = LINK.min + (LONG - LINK.min) * (1 - part(out, 2.62, 2.8)), long = (high + least + Math.sqrt((high - least) ** 2 + SOFT)) / 2;
   return Math.max((long + LINK.max - Math.sqrt((long - LINK.max) ** 2 + SOFT)) / 2, Math.abs(aside) + .005);
 }
+/** How far the first link swings back and forward, down and up. */
+const SWING = { back: -.25, front: .28, down: -.12, up: .2 } as const;
+/** Where the first link ends, seen from the head: it swings along with the hand, so that the whole arm takes part when it reaches out. */
+export function middle(wrist: Vector3, slide: number): Vector3 {
+  const at = outsideAt(slide), ahead = part(wrist.z, 0, 3.6), high = part(wrist.y, -2, 1);
+  return at.setZ(at.z + SWING.back + (SWING.front - SWING.back) * ahead).setY(at.y + SWING.down + (SWING.up - SWING.down) * high);
+}
 /**
  * Where the elbow goes when the wrist is at a place, seen from the head, for the right arm; the left arm is its mirror image.
  * The elbow stays in the upright plane `out` beside the screen, and takes the higher of its two places.
  * `slide` is where the shoulder is on its rail. Both links are equally long. A wrist that is out of reach is moved to the nearest place that is not.
  */
-export function bend(wrist: Vector3, out: number, slide = 0): { elbow: Vector3; wrist: Vector3; reached: boolean; length: number } {
-  const from = outsideAt(slide), aside = Math.max(.01 - LINK.max, Math.min(LINK.max - .01, wrist.x - out)), to = new Vector3(out + aside, wrist.y, wrist.z), beside = out - from.x;
+export function bend(wrist: Vector3, out: number, slide = 0): { from: Vector3; elbow: Vector3; wrist: Vector3; reached: boolean; length: number } {
+  const from = middle(wrist, slide), aside = Math.max(.01 - LINK.max, Math.min(LINK.max - .01, wrist.x - out)), to = new Vector3(out + aside, wrist.y, wrist.z), beside = out - from.x;
   const dy = to.y - from.y, dz = to.z - from.z, far = Math.hypot(dy, dz) || 1e-6, length = lengthFor(far, beside, aside, out), [r1, r2] = reachOf(length, beside, aside);
   const d = Math.max(Math.abs(r1 - r2) + 1e-6, Math.min(r1 + r2 - 1e-6, far));
   const y = dy / far, z = dz / far, along = (r1 * r1 - r2 * r2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, r1 * r1 - along * along)) * (z < 0 ? -1 : 1);
   to.y = from.y + y * d;
   to.z = from.z + z * d;
-  return { elbow: new Vector3(out, from.y + along * y + h * z, from.z + along * z - h * y), wrist: to, reached: d === far && aside === wrist.x - out, length };
+  return { from, elbow: new Vector3(out, from.y + along * y + h * z, from.z + along * z - h * y), wrist: to, reached: d === far && aside === wrist.x - out, length };
 }
 /** How the fingers stand: 0 holds a tile, 1 is wide open. `flat` stretches them, for a hand that holds nothing. */
 export type Grip = Readonly<{ open: number; flat: number }>;
@@ -39,10 +46,15 @@ export function workSlide(wrist: Vector3, out: number): number {
 }
 const LEAST = .3, NEAR = 2, FAR = 3.5;
 /** The nearest place to `wrist` that the arm reaches with ease, so that the nearer one of two arms goes there. */
-export function within(wrist: Vector3, out: number, slide = 0): Vector3 {
-  const from = outsideAt(slide), aside = Math.max(-LONG * .9, Math.min(LONG * .9, wrist.x - out)), [r1, r2] = reachOf(LONG, out - from.x, aside);
-  const dy = wrist.y - from.y, dz = wrist.z - from.z, far = Math.hypot(dy, dz) || 1e-6, k = Math.max(Math.abs(r1 - r2) + .1, Math.min((r1 + r2) * FULL, far)) / far;
-  return new Vector3(out + aside, from.y + dy * k, from.z + dz * k);
+export function within(wanted: Vector3, out: number, slide = 0): Vector3 {
+  let wrist = wanted;
+  // The first link swings with the hand, so a place that is brought nearer is looked at once more.
+  for (let i = 0; i < 2; i++) {
+    const from = middle(wrist, slide), aside = Math.max(-LONG * .9, Math.min(LONG * .9, wrist.x - out)), [r1, r2] = reachOf(LONG, out - from.x, aside);
+    const dy = wrist.y - from.y, dz = wrist.z - from.z, far = Math.hypot(dy, dz) || 1e-6, k = Math.max(Math.abs(r1 - r2) + .1, Math.min((r1 + r2) * FULL, far)) / far;
+    wrist = new Vector3(out + aside, from.y + dy * k, from.z + dz * k);
+  }
+  return wrist;
 }
 const TIP = { held: .305, wide: .09, down: -.50, flat: { down: -.655, aside: .16 } } as const;
 /** How far the fingers open for something that is so deep, from its middle to its side. */

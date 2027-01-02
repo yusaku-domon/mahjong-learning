@@ -2,7 +2,7 @@ import { Bone, Color, DataTexture, Euler, Group, Matrix4, MeshStandardMaterial, 
 import { bend, finger, PALM } from './arm';
 import { rest, type ArmPose, type Pose } from './motion';
 import type { Screen } from './screen';
-import { ANCHOR, BACK, BONES, CUP, FINGERS, HAND, joined, outsideAt, PAINTS, partsOf, shoulderAt, SIDES, slideAngle, SUPPORT, type Side } from './shape';
+import { ANCHOR, BACK, BONES, CUP, FINGERS, HAND, joined, PAINTS, partsOf, shoulderAt, SIDES, slideAngle, SUPPORT, type Side } from './shape';
 
 const UP = new Vector3(0, 1, 0), X = new Vector3(1, 0, 0), Z = new Vector3(0, 0, 1);
 
@@ -31,22 +31,24 @@ export class Rig {
   private arm(side: Side, pose: ArmPose) {
     const sign = side === 'right' ? 1 : -1, body = this.bones.body!, back = body.quaternion.clone().invert(), on = (name: string) => this.bones[`${side}.${name}`]!;
     const over = (v: Vector3) => new Vector3(v.x * sign, v.y, v.z);
-    const { elbow, wrist, reached } = bend(over(over(pose.wrist).sub(body.position).applyQuaternion(back)), pose.out, pose.slide);
+    const { from, elbow, wrist, reached } = bend(over(over(pose.wrist).sub(body.position).applyQuaternion(back)), pose.out, pose.slide);
     this.reached[side] = reached;
     const angle = slideAngle(pose.slide);
     on('slide').position.set(0, BACK.y, 0);
     on('slide').quaternion.setFromAxisAngle(Z, side === 'right' ? angle : Math.PI - angle);
-    const start = over(shoulderAt(pose.slide)), end = over(outsideAt(pose.slide));
+    const start = over(shoulderAt(pose.slide)), end = over(from);
     on('first').position.copy(start); on('rod').position.copy(end);
     for (const name of ['first', 'rod']) on(name).quaternion.setFromUnitVectors(UP, end.clone().sub(start).normalize());
-    const nodes = [outsideAt(pose.slide), elbow, wrist].map(over);
+    const nodes = [from, elbow, wrist].map(over);
     const lay = (bone: Bone, a: Vector3, b: Vector3) => { bone.position.copy(a).add(b).multiplyScalar(.5); bone.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); };
     // A tube begins at one joint, and the rod that slides in it at the next one.
     (['upper', 'fore'] as const).forEach((name, i) => { const a = nodes[i]!, b = nodes[i + 1]!; on(name).position.copy(a); on(`${name}Rod`).position.copy(b); for (const bone of [name, `${name}Rod`]) on(bone).quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); });
     on('elbow').position.copy(nodes[1]!);
     // The hand keeps its direction toward the table, however the head turns.
     const turned = back.multiply(new Quaternion().setFromAxisAngle(Z, -sign * pose.inward)).multiply(new Quaternion().setFromAxisAngle(X, -pose.forward));
-    this.wrist(on('yoke'), on('wrist'), nodes[2]!, nodes[2]!.clone().sub(nodes[1]!).normalize(), turned);
+    const along = (i: number) => nodes[i + 1]!.clone().sub(nodes[i]!).normalize();
+    this.hinge(on('yoke'), on('wrist'), nodes[2]!, along(1), UP.clone().applyQuaternion(turned), X.clone().applyQuaternion(turned));
+    this.hinge(on('midYoke'), on('mid'), end, end.clone().sub(start).normalize(), along(0).negate(), Z);
     turned.multiply(new Quaternion().setFromAxisAngle(UP, sign * pose.twist));
     const hand = on('hand'), into = (v: Vector3) => v.multiplyScalar(this.hand).applyQuaternion(turned).add(hand.position);
     hand.quaternion.copy(turned);
@@ -62,10 +64,10 @@ export class Rig {
       on(`pad${i}`).quaternion.copy(turned).multiply(new Quaternion().setFromAxisAngle(X, Math.atan2(knuckle.z - tip.z, knuckle.y - tip.y) * pose.flat));
     });
   }
-  /** Turns the cheeks of the wrist so that the bolt between them lies across both the arm, which comes along `down`, and the hand. */
-  private wrist(yoke: Bone, neck: Bone, at: Vector3, down: Vector3, hand: Quaternion) {
-    const up = UP.clone().applyQuaternion(hand), across = X.clone().applyQuaternion(hand), bolt = up.clone().cross(down), bent = bolt.length();
-    // Both sides of the bolt look the same, so either one will do. With a straight wrist any bolt fits, and then it stays with the hand.
+  /** Turns the cheeks of a joint so that the bolt between them lies across both the link that comes along `down` and the part that hangs on the neck, whose upper end is `up`. */
+  private hinge(yoke: Bone, neck: Bone, at: Vector3, down: Vector3, up: Vector3, across: Vector3) {
+    const bolt = up.clone().cross(down), bent = bolt.length();
+    // Both sides of the bolt look the same, so either one will do. In a straight joint any bolt fits, and then it keeps to `across`.
     if (bolt.dot(across) < 0) bolt.negate();
     bolt.addScaledVector(across, .15 * (1 - bent) ** 2 + 1e-6);
     for (const [bone, y] of [[yoke, down], [neck, up]] as const) {

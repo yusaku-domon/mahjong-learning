@@ -28,8 +28,8 @@ const MOVES: Record<string, { label: string; length: number; at?: (t: number, g:
   fan: { label: '扇形に持つ', length: FAN_LENGTH, cards: fan },
   clap: { label: '拍手', length: clapLength(CLAPS), at: (t, g) => g.clap(t, CLAPS) },
 };
-/** What to look at, from where, and how much of it has to fit. */
-const VIEWS: Record<string, { label: string; at: readonly [number, number, number]; yaw: number; pitch: number; size: readonly [number, number] }> = {
+/** What to look at, from where, and how much of it has to fit. With `follow` it is a part that moves. */
+const VIEWS: Record<string, { label: string; at: readonly [number, number, number]; yaw: number; pitch: number; size: readonly [number, number]; follow?: string }> = {
   slant: { label: '斜め', at: [.1, .55, -.5], yaw: .6, pitch: .12, size: [7, 7.4] },
   front: { label: '正面', at: [0, .6, 0], yaw: 0, pitch: 0, size: [6.8, 6] },
   side: { label: '横', at: [0, .6, -1], yaw: Math.PI / 2, pitch: 0, size: [5, 7.4] },
@@ -37,6 +37,7 @@ const VIEWS: Record<string, { label: string; at: readonly [number, number, numbe
   top: { label: '上', at: [0, 0, -1.7], yaw: 0, pitch: Math.PI / 2 - .001, size: [6.8, 5] },
   face: { label: '顔', at: [0, -.92, .1], yaw: 0, pitch: 0, size: [5.2, 3] },
   hand: { label: '手元', at: [2.976, -.25, 0], yaw: .5, pitch: .1, size: [1.5, 1.5] },
+  middle: { label: '肩とひじの間', at: [0, 0, 0], yaw: .9, pitch: .15, size: [1.7, 1.5], follow: 'right.mid' },
   wrist: { label: '手首', at: [1.7, -1.05, 2.1], yaw: .5, pitch: .1, size: [1.7, 1.5] },
   cards: { label: 'カード', at: [0, -1.95, 2], yaw: .35, pitch: .42, size: [5.6, 3.4] },
   rail: { label: '肩のレール', at: [0, -1.25, -.7], yaw: Math.PI, pitch: -.1, size: [4.2, 2.6] },
@@ -91,8 +92,9 @@ function show() {
   slider.value = String(state.time);
 }
 function aim() {
-  const { at, yaw, pitch, size: [w, h] } = VIEWS[state.view]!, half = Math.tan(camera.fov * Math.PI / 360);
+  const { at, yaw, pitch, size: [w, h], follow } = VIEWS[state.view]!, half = Math.tan(camera.fov * Math.PI / 360);
   const y = yaw + state.yaw, p = Math.max(-1.5, Math.min(Math.PI / 2 - .001, pitch + state.pitch)), far = (Math.max(h, w / camera.aspect) / 2 / half + 1) * state.near, to = new THREE.Vector3(...at);
+  if (follow) robots[state.hand].rig.bones[follow]!.getWorldPosition(to);
   camera.position.set(Math.sin(y) * Math.cos(p), Math.sin(p), Math.cos(y) * Math.cos(p)).multiplyScalar(far).add(to);
   camera.lookAt(to);
 }

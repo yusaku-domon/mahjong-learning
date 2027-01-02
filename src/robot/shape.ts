@@ -22,14 +22,14 @@ export const SHOULDER = shoulderAt(0), OUTSIDE = new Vector3(2.9, -.64, -.8);
 /** Where the first link ends. It gets longer as the shoulder goes down, so that the arm always stays beside the screen. */
 export const outsideAt = (slide: number) => new Vector3(OUTSIDE.x, OUTSIDE.y - .91 * slide, OUTSIDE.z);
 /** The tube of the first link, and the rod that slides in it, each from its own end. */
-const TUBE = 1.36, ROD = 1.34;
+const TUBE = 1.24, ROD = 1.34;
 /** The roots of the fingers on the hand, and to which side of a tile each goes. */
 export const FINGERS = [{ x: -.105, side: 1 }, { x: .105, side: 1 }, { x: 0, side: -1 }] as const;
 export const fingerRoot = ({ x, side }: typeof FINGERS[number]): Vector3 => new Vector3(x, -.055, side * .1);
 
 /** What a hand is made of. */
 export const HAND = ['yoke', 'wrist', 'hand', 'cupRod', 'cup', ...FINGERS.flatMap((_, i) => [`upper${i}`, `lower${i}`, `joint${i}`, `pad${i}`])] as const;
-const ARM = ['slide', 'first', 'rod', 'upper', 'upperRod', 'fore', 'foreRod', 'elbow', ...HAND] as const;
+const ARM = ['slide', 'first', 'rod', 'midYoke', 'mid', 'upper', 'upperRod', 'fore', 'foreRod', 'elbow', ...HAND] as const;
 export type Side = 'right' | 'left';
 export const SIDES: readonly Side[] = ['right', 'left'];
 export const BONES: readonly string[] = ['mount', 'support', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];
@@ -253,12 +253,23 @@ function arm(k: Kit, side: Side) {
   // The first link, upright: the tube begins at the shoulder, and the rod at the other end.
   tube(on('first'), .15, TUBE, THICK.first);
   k.ball(.20625, 'steel');
-  piston(on('rod'), -ROD, 0, THICK.first);
-  k.ball(.125, 'black');
+  piston(on('rod'), -ROD, -.07, THICK.first);
+  // The joint between shoulder and elbow is made like the wrist: cheeks that turn on the rod, a bolt, and a neck that the next link turns on.
+  on('midYoke').rod(V(0, -.25, 0), V(0, -.165, 0), .112, 'edge', 20);
+  for (const side of [-1, 1]) {
+    k.rod(V(side * .088, 0, 0), V(side * .13, 0, 0), .108, 'black', 20);
+    k.rounded(.042, .19, .18, .014, 'black', side * .109, -.10, 0);
+    k.bolt(V(side * .13, 0, 0), V(side, 0, 0), .044);
+  }
+  on('mid').rod(V(-.084, 0, 0), V(.084, 0, 0), .092, 'edge', 20);
+  k.rod(V(0, -.18, 0), V(0, 0, 0), .05, 'steel', 20);
+  k.rod(V(0, -.19, 0), V(0, -.15, 0), .084, 'edge', 20);
   // The other two links are made the same way, a little thinner toward the hand.
   for (const name of ['upper', 'fore'] as const) {
-    tube(on(name), .09, LINK.min - .25, THICK[name]);
-    piston(on(`${name}Rod`), .15 - LINK.min, name === 'fore' ? -.03 : 0, THICK[name]);
+    const from = name === 'upper' ? .17 : .09;
+    tube(on(name), from, LINK.min - .25, THICK[name]);
+    // Even in the shortest link the rod ends before the tube gets too thin for it.
+    piston(on(`${name}Rod`), from + .08 - LINK.min, name === 'fore' ? -.03 : 0, THICK[name]);
   }
   on('elbow').ball(.11875, 'black');
   // The wrist bends around a bolt (x) between two cheeks. They turn on the end of the arm (y), and the hand turns on the neck below the bolt.

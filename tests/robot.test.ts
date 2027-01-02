@@ -1,10 +1,10 @@
 import { Box3, Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { LYING, PLACES, SEATS, TABLE, TILE } from '../preview/seats';
-import { bend, HOLD } from '../src/robot/arm';
+import { bend, HOLD, middle } from '../src/robot/arm';
 import { clap, clapLength, cross, crossLength, glance, GLANCE, nod, NOD, GLAD, glad, rest, slide, SLIDE, turn, WAITING, wrist, WRIST, type Pose } from '../src/robot/motion';
 import { Rig } from '../src/robot/robot';
-import { ANCHOR, BACK, BONES, joined, LINK, OUTSIDE, partsOf, SHOULDER, SIDES, SUPPORT, type Side } from '../src/robot/shape';
+import { ANCHOR, BACK, BONES, joined, LINK, OUTSIDE, partsOf, SHOULDER, shoulderAt, SIDES, SUPPORT, type Side } from '../src/robot/shape';
 import { gap, gapToBox, HEAD, rodsOf, type Rod } from './rods';
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z), rig = new Rig(), FRAME = 1 / 60, TURN = 6;
@@ -33,12 +33,25 @@ describe('the shape of a robot', () => {
 describe('an arm', () => {
   it('has links of one length, which the tubes allow, wherever the wrist is', () => {
     for (let x = -.5; x < 3.2; x += .37) for (let y = -2; y < 1.5; y += .41) for (let z = -.5; z < 5; z += .43) {
-      const { elbow, wrist, length } = bend(V(x, y, z), 2.7);
-      expect(elbow.distanceTo(OUTSIDE)).toBeCloseTo(length, 6);
+      const { from, elbow, wrist, length } = bend(V(x, y, z), 2.7);
+      expect(elbow.distanceTo(from)).toBeCloseTo(length, 6);
       expect(elbow.distanceTo(wrist)).toBeCloseTo(length, 6);
       expect(length).toBeGreaterThan(LINK.min - .02);
       expect(length).toBeLessThan(LINK.max);
     }
+  });
+  it('leads the first link past the screen, as far as its tube allows, wherever shoulder and wrist are', () => {
+    let low = 9;
+    const long: number[] = [];
+    for (let slide = 0; slide <= 1; slide += .05) for (let y = -2.5; y <= 1.5; y += .5) for (let z = -.5; z <= 5; z += .5) {
+      const a = shoulderAt(slide), b = middle(V(2, y, z), slide);
+      low = Math.min(low, gapToBox([a, b, .105], HEAD[0]!));
+      long.push(a.distanceTo(b));
+    }
+    expect(low).toBeGreaterThan(.01);
+    // The cap of the rod stays out of the tube, and the rod does not leave it.
+    expect(Math.min(...long)).toBeGreaterThan(1.24 + .25);
+    expect(Math.max(...long)).toBeLessThan(1.24 + 1.34 - .1);
   });
   it('tells when a place is out of reach, and goes as near as it can', () => {
     expect(bend(V(1, -1, 12), 2.7).reached).toBe(false);
