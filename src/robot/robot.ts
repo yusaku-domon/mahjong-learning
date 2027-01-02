@@ -1,11 +1,12 @@
-import { Bone, Color, DataTexture, Euler, Group, Matrix4, MeshStandardMaterial, NearestFilter, Quaternion, Skeleton, SkinnedMesh, Sphere, SRGBColorSpace, Vector3, type BufferGeometry } from 'three';
+import { Bone, Color, CubicBezierCurve3, DataTexture, Euler, Group, Matrix4, MeshStandardMaterial, NearestFilter, Quaternion, Skeleton, SkinnedMesh, Sphere, SRGBColorSpace, Vector3, type BufferGeometry } from 'three';
 import { bend, finger, PALM } from './arm';
 import { rest, type ArmPose, type Pose } from './motion';
 import type { Screen } from './screen';
-import { ANCHOR, BACK, BONES, CUP, FINGERS, HAND, joined, PAINTS, partsOf, shoulderAt, SIDES, slideAngle, SUPPORT, type Side } from './shape';
+import { ANCHOR, BACK, BONES, CUP, ELBOW_CABLE, FINGERS, HAND, joined, PAINTS, partsOf, PLUGS, shoulderAt, SIDES, slideAngle, SUPPORT, WRIST_CABLE, type Side } from './shape';
 
 const UP = new Vector3(0, 1, 0), X = new Vector3(1, 0, 0), Z = new Vector3(0, 0, 1);
 
+type Plug = Readonly<{ at: Vector3; to: Vector3 }>;
 /** The bones of one robot. Each robot has its own, so that no pose can reach another seat. */
 export class Rig {
   readonly root = new Group();
@@ -46,9 +47,19 @@ export class Rig {
     // The hand keeps its direction toward the table, however the head turns.
     const turned = back.multiply(new Quaternion().setFromAxisAngle(Z, -sign * pose.inward)).multiply(new Quaternion().setFromAxisAngle(X, -pose.forward));
     const along = (i: number) => nodes[i + 1]!.clone().sub(nodes[i]!).normalize();
-    this.hinge(on('yoke'), on('wrist'), nodes[2]!, along(1), UP.clone().applyQuaternion(turned), X.clone().applyQuaternion(turned));
     this.hinge(on('midYoke'), on('mid'), end, end.clone().sub(start).normalize(), along(0).negate(), Z);
     this.hinge(on('elbowYoke'), on('elbow'), nodes[1]!, along(0), along(1).negate(), X);
+    this.hinge(on('yoke'), on('wrist'), nodes[2]!, along(1), UP.clone().applyQuaternion(turned), X.clone().applyQuaternion(turned));
+    // The more the elbow folds, the further its cable has to go around it. The rest of it slides into the arm.
+    const fold = (1 - along(0).dot(along(1))) / 2;
+    this.cable(ELBOW_CABLE.map(on), [on('elbowYoke'), on('elbow')], PLUGS.elbow, 1, .24 + .37 * fold);
+    // The bolt of the wrist changes sides at times, so its cable holds on to what never does: the forearm, seen from the elbow, and the hand before it spins.
+    const fore = along(1), beside = X.clone().applyQuaternion(on('elbow').quaternion).projectOnPlane(fore).normalize();
+    on('plug').position.copy(nodes[2]!);
+    on('plug').quaternion.setFromRotationMatrix(new Matrix4().makeBasis(beside, fore, beside.clone().cross(fore)));
+    on('cuff').quaternion.copy(turned);
+    on('cuff').position.copy(new Vector3(0, -PALM * this.hand, 0).applyQuaternion(turned).add(nodes[2]!));
+    this.cable(WRIST_CABLE.map(on), [on('plug'), on('cuff')], PLUGS.wrist, sign, .13);
     turned.multiply(new Quaternion().setFromAxisAngle(UP, sign * pose.twist));
     const hand = on('hand'), into = (v: Vector3) => v.multiplyScalar(this.hand).applyQuaternion(turned).add(hand.position);
     hand.quaternion.copy(turned);
@@ -62,6 +73,21 @@ export class Rig {
       const across = X.clone().applyQuaternion(turned), down = c!.clone().sub(b!).normalize();
       on(`lower${i}`).quaternion.setFromRotationMatrix(new Matrix4().makeBasis(across, down, across.clone().cross(down)));
       on(`pad${i}`).quaternion.copy(turned).multiply(new Quaternion().setFromAxisAngle(X, Math.atan2(knuckle.z - tip.z, knuckle.y - tip.y) * pose.flat));
+    });
+  }
+  /** Lays the rings of a cable along a curve from one part of a joint to the other. `loose` is how far it goes straight on at its ends. */
+  private cable(rings: readonly Bone[], parts: readonly [Bone, Bone], plugs: readonly [Plug, Plug], sign: number, loose: number) {
+    const [a, b] = plugs.map(({ at, to }, i) => {
+      const { position, quaternion, scale } = parts[i]!, turn = (v: Vector3) => new Vector3(v.x * sign, v.y, v.z).applyQuaternion(quaternion).multiplyScalar(scale.x), start = turn(at).add(position);
+      return [start, turn(to).multiplyScalar(loose).add(start)] as const;
+    }) as [readonly [Vector3, Vector3], readonly [Vector3, Vector3]];
+    const curve = new CubicBezierCurve3(a[0], a[1], b[1], b[0]), turned = new Quaternion();
+    let was = UP;
+    rings.forEach((ring, i) => {
+      const t = i / (rings.length - 1), way = curve.getTangent(t);
+      ring.position.copy(curve.getPoint(t));
+      ring.quaternion.copy(turned.premultiply(new Quaternion().setFromUnitVectors(was, way)));
+      was = way;
     });
   }
   /** Turns the cheeks of a joint so that the bolt between them lies across both the link that comes along `down` and the part that hangs on the neck, whose upper end is `up`. */

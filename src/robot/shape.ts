@@ -27,9 +27,18 @@ const TUBE = 1.24, ROD = 1.34;
 export const FINGERS = [{ x: -.105, side: 1 }, { x: .105, side: 1 }, { x: 0, side: -1 }] as const;
 export const fingerRoot = ({ x, side }: typeof FINGERS[number]): Vector3 => new Vector3(x, -.055, side * .1);
 
+/** The cables across the elbow and the wrist bend with the joint. Each is a row of rings, and each ring is a bone. */
+const rings = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}${i}`);
+export const ELBOW_CABLE: readonly string[] = rings('elbowCable', 15), WRIST_CABLE: readonly string[] = rings('wristCable', 8);
+/** Where both ends of a cable leave the two parts of a joint, and in which direction, for the right arm. */
+export const PLUGS = {
+  elbow: [{ at: new Vector3(0, -.275, -.125), to: new Vector3(0, .7, -.7) }, { at: new Vector3(0, -.36, .11), to: new Vector3(0, .7, .7) }],
+  wrist: [{ at: new Vector3(.135, -.165, 0), to: new Vector3(.9, .45, 0) }, { at: new Vector3(.175, .068, 0), to: new Vector3(.9, .45, 0) }],
+} as const;
+
 /** What a hand is made of. */
-export const HAND = ['yoke', 'wrist', 'hand', 'cupRod', 'cup', ...FINGERS.flatMap((_, i) => [`upper${i}`, `lower${i}`, `joint${i}`, `pad${i}`])] as const;
-const ARM = ['slide', 'first', 'rod', 'midYoke', 'mid', 'upper', 'upperRod', 'fore', 'foreRod', 'elbowYoke', 'elbow', ...HAND] as const;
+export const HAND = [...WRIST_CABLE, 'plug', 'cuff', 'yoke', 'wrist', 'hand', 'cupRod', 'cup', ...FINGERS.flatMap((_, i) => [`upper${i}`, `lower${i}`, `joint${i}`, `pad${i}`])] as const;
+const ARM: readonly string[] = ['slide', 'first', 'rod', 'midYoke', 'mid', 'upper', 'upperRod', 'fore', 'foreRod', 'elbowYoke', 'elbow', ...ELBOW_CABLE, ...HAND];
 export type Side = 'right' | 'left';
 export const SIDES: readonly Side[] = ['right', 'left'];
 export const BONES: readonly string[] = ['mount', 'support', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];
@@ -37,7 +46,8 @@ export const BONES: readonly string[] = ['mount', 'support', 'body', ...SIDES.fl
 /** What a part is made of: color, metalness and roughness. */
 export const PAINTS = { black: [0x171a20, .65, .3], edge: [0x30353d, .65, .3], dark: [0x0b0e12, .35, .42], steel: [0x656c75, .8, .28], rubber: [0x171b20, .05, .8] } as const;
 type Paint = keyof typeof PAINTS;
-export type Part = Readonly<{ bone: string; paint: Paint; geometry: BufferGeometry }>;
+/** A part hangs on one bone, or each of its points on its own (`bones`). */
+export type Part = Readonly<{ bone: string; bones?: readonly string[]; paint: Paint; geometry: BufferGeometry }>;
 type Point = readonly [number, number, number];
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z), UP = V(0, 1, 0);
@@ -63,6 +73,19 @@ class Kit {
   rod(a: Vector3, b: Vector3, r: number, paint: Paint, round = 16) { this.add(paint, new CylinderGeometry(r, r, a.distanceTo(b), round), along(a, b)); }
   ball(r: number, paint: Paint, at = V(0, 0, 0), round = 24) { this.add(paint, new SphereGeometry(r, round, Math.round(round * .7)).translate(at.x, at.y, at.z)); }
   cable(points: readonly Point[], r = .035) { this.add('rubber', new TubeGeometry(new CatmullRomCurve3(points.map(p => V(...p))), 28, r, 6, false)); }
+  /** A cable that bends, `r` thick: a ring of points on each of its bones. */
+  flexible(bones: readonly string[], r: number) {
+    const sides = 7, points: number[] = [], normals: number[] = [], index: number[] = [];
+    bones.forEach((_, i) => { for (let j = 0; j < sides; j++) {
+      const a = j / sides * Math.PI * 2, x = Math.cos(a), z = Math.sin(a), here = i * sides + j, next = i * sides + (j + 1) % sides;
+      points.push(r * x, 0, r * z); normals.push(x, 0, z);
+      if (i) index.push(here - sides, here, next, here - sides, next, next - sides);
+    } });
+    const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(points), 3)).setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3)).setAttribute('uv', new BufferAttribute(new Float32Array(points.length / 3 * 2), 2));
+    this.parts.push({ bone: bones[0]!, bones: bones.flatMap(b => Array<string>(sides).fill(b)), paint: 'rubber', geometry: g.setIndex(index) });
+  }
+  /** The plug from which a cable comes, `r` thick, with its end at `at`. */
+  plug(at: Vector3, to: Vector3, r: number) { const from = (d: number) => at.clone().addScaledVector(to, d / to.length()); this.rod(from(-.05), from(-.012), r * 1.7, 'steel', 6); this.rod(from(-.012), from(.012), r * 1.3, 'rubber', 10); }
   /** A hexagon bolt on its washer, at `at` and sticking out toward `out`. */
   bolt(at: Vector3, out: Vector3, r: number) {
     const to = (d: number) => at.clone().addScaledVector(out, d * r);
@@ -253,7 +276,7 @@ export const CUP = { lip: .18, travel: .49 } as const;
  * A joint that bends around a bolt (x). The cheeks turn on the end of one link (y), with their root `from` to `to` below the bolt, and the next link turns on the neck.
  * `gap` is from the middle to a cheek, and `r` is how round its end is.
  */
-function fork(on: (bone: typeof ARM[number]) => Kit, yoke: typeof ARM[number], neck: typeof ARM[number], { gap, thick, r, from, to, root }: Readonly<Record<'gap' | 'thick' | 'r' | 'from' | 'to' | 'root', number>>) {
+function fork(on: (bone: string) => Kit, yoke: string, neck: string, { gap, thick, r, from, to, root }: Readonly<Record<'gap' | 'thick' | 'r' | 'from' | 'to' | 'root', number>>) {
   const k = on(yoke), out = gap + thick, long = from + .03;
   k.rod(V(0, -to, 0), V(0, -from, 0), root, 'edge', 32);
   for (const side of [-1, 1]) {
@@ -267,7 +290,7 @@ function fork(on: (bone: typeof ARM[number]) => Kit, yoke: typeof ARM[number], n
 /** How thick the tubes are, from the shoulder to the hand. */
 const THICK = { first: .09, upper: .081, fore: .071 } as const;
 function arm(k: Kit, side: Side) {
-  const on = (bone: typeof ARM[number]) => { k.bone = `${side}.${bone}`; return k; };
+  const on = (bone: string) => { k.bone = `${side}.${bone}`; return k; };
   // The carriage on the rail, seen from the middle of the rail with +x outward, and the socket on it.
   on('slide').rounded(.09, .38, .27, .03, 'black', RAIL.r + .055, 0, RAIL.z - .01);
   for (const z of [-.13, .11]) {
@@ -284,7 +307,7 @@ function arm(k: Kit, side: Side) {
   // The first link, upright: the tube begins at the shoulder, and the rod at the other end.
   tube(on('first'), .15, TUBE, THICK.first);
   // The ball, and the collar that the tube stands on. The ball is open where the collar hides it, and at the other side, deep in the bowl.
-  k.add('steel', new SphereGeometry(.20625, 40, 20, 0, Math.PI * 2, .2, 2.5));
+  k.add('steel', new SphereGeometry(.20625, 32, 16, 0, Math.PI * 2, .2, 2.5));
   k.add('edge', new LatheGeometry([[.07, .188], [.075, .191], [.075, .205], [.072, .209], [.058, .214]].map(([x, y]) => new Vector2(x, y)), 28));
   piston(on('rod'), -ROD, -.07, THICK.first, .06);
   // The joint between shoulder and elbow is made like the wrist.
@@ -297,6 +320,14 @@ function arm(k: Kit, side: Side) {
   }
   // The elbow folds the most, so its cheeks are longer: both links fit side by side.
   fork(on, 'elbowYoke', 'elbow', { gap: .075, thick: .036, r: .095, from: .24, to: .31, root: .098 });
+  // The cable over the elbow, and the one beside the wrist. That one ends on a cuff around the hand, in which the hand spins freely.
+  const outer = side === 'right' ? 1 : -1, [ea, eb] = PLUGS.elbow, [wa, wb] = PLUGS.wrist, mirror = (v: Vector3) => V(v.x * outer, v.y, v.z);
+  on('elbowYoke').plug(ea.at, ea.to, .021); on('elbow').plug(eb.at, eb.to, .021);
+  k.flexible(ELBOW_CABLE.map(b => `${side}.${b}`), .021);
+  on('plug').plug(mirror(wa.at), mirror(wa.to), .0145);
+  on('cuff').turned('edge', [[.13, .05], [.144, .05], [.147, .053], [.147, .077], [.144, .08], [.115, .08]], 28);
+  k.plug(mirror(wb.at), mirror(wb.to), .0145);
+  k.flexible(WRIST_CABLE.map(b => `${side}.${b}`), .0145);
   // The wrist bends around a bolt (x) between two cheeks. They turn on the end of the arm (y), and the hand turns on the neck below the bolt.
   on('yoke').rod(V(0, -.20, 0), V(0, -.125, 0), .1, 'edge', 28);
   for (const side of [-1, 1]) {
@@ -341,12 +372,12 @@ export function partsOf(): Part[] {
 /** All parts as one skinned shape. The first coordinate of the texture tells the paint. */
 export function joined(parts: readonly Part[]): BufferGeometry {
   const paints = Object.keys(PAINTS);
-  const all = parts.map(({ bone, paint, geometry }) => {
+  const all = parts.map(({ bone, bones, paint, geometry }) => {
     const g = geometry.clone(), n = g.getAttribute('position').count, u = (paints.indexOf(paint) + .5) / paints.length;
     if (!g.index) g.setIndex(Array.from({ length: n }, (_, i) => i));
     g.clearGroups();
     g.setAttribute('uv', new BufferAttribute(new Float32Array(n * 2).map((_, i) => i % 2 ? .5 : u), 2));
-    g.setAttribute('skinIndex', new BufferAttribute(new Uint8Array(n * 4).map((_, i) => i % 4 ? 0 : BONES.indexOf(bone)), 4));
+    g.setAttribute('skinIndex', new BufferAttribute(new Uint8Array(n * 4).map((_, i) => i % 4 ? 0 : BONES.indexOf(bones?.[i / 4] ?? bone)), 4));
     g.setAttribute('skinWeight', new BufferAttribute(new Float32Array(n * 4).map((_, i) => i % 4 ? 0 : 1), 4));
     return g;
   });

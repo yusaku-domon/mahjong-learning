@@ -4,7 +4,7 @@ import { LYING, PLACES, SEATS, TABLE, TILE } from '../preview/seats';
 import { bend, HOLD, middle } from '../src/robot/arm';
 import { clap, clapLength, cross, crossLength, glance, GLANCE, nod, NOD, GLAD, glad, rest, slide, SLIDE, turn, WAITING, wrist, WRIST, type Pose } from '../src/robot/motion';
 import { Rig } from '../src/robot/robot';
-import { ANCHOR, BACK, BONES, joined, LINK, OUTSIDE, partsOf, SHOULDER, shoulderAt, SIDES, SUPPORT, type Side } from '../src/robot/shape';
+import { ANCHOR, BACK, BONES, ELBOW_CABLE, joined, LINK, OUTSIDE, partsOf, SHOULDER, shoulderAt, SIDES, SUPPORT, WRIST_CABLE, type Side } from '../src/robot/shape';
 import { gap, gapToBox, HEAD, rodsOf, type Rod } from './rods';
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z), rig = new Rig(), FRAME = 1 / 60, TURN = 6;
@@ -21,7 +21,7 @@ const armOf = (side: Side) => rodsOf(rig, side);
 describe('the shape of a robot', () => {
   const parts = partsOf();
   it('has bones for all of its parts, and is whole', () => {
-    expect(new Set(parts.map(p => p.bone))).toEqual(new Set(BONES));
+    expect(new Set(parts.flatMap(p => p.bones ?? p.bone))).toEqual(new Set(BONES));
     const one = joined(parts), p = one.getAttribute('position');
     expect(Array.from(p.array).every(Number.isFinite)).toBe(true);
     expect(one.index!.count / 3).toBeLessThan(60_000);
@@ -70,6 +70,20 @@ describe.each(MOTIONS)('the motion %s', (_, length, pose) => {
       }
       for (const n of [end.pitch, end.yaw, end.swing, end.eyes.happy, end.eyes.gaze, end.eyes.y]) expect(Math.abs(n)).toBeLessThan(1e-6);
     }
+  });
+  it('keeps the cables of elbow and wrist clear of the joints and the screen', () => {
+    through(length, t => {
+      set(pose(t));
+      const into = rig.bones.body!.matrixWorld.clone().invert();
+      for (const side of SIDES) for (const [cable, neck, r] of [[ELBOW_CABLE, 'elbow', .021], [WRIST_CABLE, 'wrist', .0145]] as const) {
+        const size = rig.bones[`${side}.${neck}`]!.scale.x, points = cable.map(n => at(`${side}.${n}`)), bolt: Rod = [at(`${side}.${neck}`, V(-.1, 0, 0)), at(`${side}.${neck}`, V(.1, 0, 0)), (neck === 'elbow' ? .095 : .084) * size];
+        points.slice(1).forEach((p, i) => {
+          const rod: Rod = [points[i]!, p, r * size];
+          expect(gap(rod, bolt), `${side} ${neck} at ${t.toFixed(2)}`).toBeGreaterThan(.005);
+          for (const box of HEAD) expect(gapToBox(rod, box, into), `${side} ${neck} and the screen at ${t.toFixed(2)}`).toBeGreaterThan(.1);
+        });
+      }
+    });
   });
   it('never jumps, and each place is in reach', () => {
     let before: Vector3[] | null = null;
