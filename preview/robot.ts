@@ -5,6 +5,7 @@ import { Robot, RobotLook } from '../src/robot/robot';
 import { blinkAt, Screen } from '../src/robot/screen';
 import { SEATED } from '../src/scene/robots';
 import { ROBOT } from '../src/scene/view';
+import { carryCard, CARRY_LENGTH, Cards, fan, FAN_LENGTH, type Trial } from './cards';
 import { PLACES } from './seats';
 import './robots.css';
 
@@ -13,7 +14,8 @@ const CLAPS = 6, TURN = 6, PAUSE = .8;
 type Gestures = typeof SEATED;
 /** In the game the hands are smaller, and the gestures pass over the tiles. */
 const HANDS = { game: { label: '対局と同じ', size: ROBOT.hand, gestures: SEATED }, full: { label: '元のデザイン', size: 1, gestures: { cross, clap } } } as const;
-const MOVES: Record<string, { label: string; length: number; at: (t: number, g: Gestures) => Pose }> = {
+/** `cards` also tells what the cards do, and goes on between two rounds. */
+const MOVES: Record<string, { label: string; length: number; at?: (t: number, g: Gestures) => Pose; cards?: (t: number, hand: number) => Trial }> = {
   rest: { label: '止まる', length: 0, at: () => rest },
   nod: { label: '頷く', length: NOD, at: t => nod(t) },
   glance: { label: '見る', length: GLANCE, at: t => glance(t, 1) },
@@ -21,6 +23,8 @@ const MOVES: Record<string, { label: string; length: number; at: (t: number, g: 
   cross: { label: '腕組み', length: crossLength(1.8), at: (t, g) => g.cross(t) },
   slide: { label: '肩のスライド', length: SLIDE, at: t => slide(t) },
   turn: { label: '牌を取る', length: TURN, at: t => turn(t, TURN, 'right', PLACES).pose },
+  carry: { label: 'カードを運ぶ', length: CARRY_LENGTH, cards: carryCard },
+  fan: { label: '扇形に持つ', length: FAN_LENGTH, cards: fan },
   clap: { label: '拍手', length: clapLength(CLAPS), at: (t, g) => g.clap(t, CLAPS) },
 };
 /** What to look at, from where, and how much of it has to fit. */
@@ -32,6 +36,7 @@ const VIEWS: Record<string, { label: string; at: readonly [number, number, numbe
   top: { label: '上', at: [0, 0, -1.7], yaw: 0, pitch: Math.PI / 2 - .001, size: [6.8, 5] },
   face: { label: '顔', at: [0, -.92, .1], yaw: 0, pitch: 0, size: [5.2, 3] },
   hand: { label: '手元', at: [2.976, -.25, 0], yaw: .5, pitch: .1, size: [1.5, 1.5] },
+  cards: { label: 'カード', at: [0, -1.95, 2], yaw: .35, pitch: .42, size: [5.6, 3.4] },
   rail: { label: '肩のレール', at: [0, -1.25, -.7], yaw: Math.PI, pitch: -.1, size: [4.2, 2.6] },
   support: { label: '支持アーム', at: [-.05, .05, -1.5], yaw: Math.PI, pitch: .05, size: [3.4, 3] },
   joint: { label: '支えの継ぎ目', at: [0, -.75, -1.7], yaw: Math.PI, pitch: .1, size: [2.4, 1.6] },
@@ -69,13 +74,16 @@ world.environmentIntensity = 1.6;
 for (const [x, y, z, strength] of [[3, 6, 5, 2.4], [-5, 3, 2, 1.2], [0, 4, -6, 2.4]] as const) { const l = new THREE.DirectionalLight(0xffffff, strength); l.position.set(x, y, z); world.add(l); }
 const look = new RobotLook(), robots = { game: new Robot(look, new Screen(), HANDS.game.size), full: new Robot(look, new Screen(), HANDS.full.size) };
 world.add(robots.game.group, robots.full.group);
+const cards = new Cards();
+world.add(cards.group);
 
 /** A motion is followed by a short rest before it starts again. */
 const lengthOf = () => { const { length } = MOVES[state.move]!; return length && length + PAUSE; };
 function show() {
-  const move = MOVES[state.move]!, { gestures } = HANDS[state.hand], robot = robots[state.hand], pose = state.time < move.length ? move.at(state.time, gestures) : rest, { eyes, blink } = EYES[state.eyes]!;
+  const move = MOVES[state.move]!, { gestures } = HANDS[state.hand], robot = robots[state.hand], trial = move.cards?.(state.time < move.length ? state.time : 0, HANDS[state.hand].size) ?? null, pose = trial?.pose ?? (move.at && state.time < move.length ? move.at(state.time, gestures) : rest), { eyes, blink } = EYES[state.eyes]!;
   for (const r of Object.values(robots)) r.group.visible = r === robot;
   robot.rig.pose(pose);
+  cards.show(trial, robot.rig);
   robot.screen.show({ ...pose.eyes, ...eyes }, blink ?? blinkAt(performance.now() / 1000, 1), state.move === 'clap' && state.time > .6 && state.time < move.length ? state.time - .6 : null);
   clock.textContent = move.length ? `${state.time.toFixed(1)} / ${lengthOf().toFixed(1)}秒` : '';
   slider.value = String(state.time);

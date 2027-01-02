@@ -28,14 +28,14 @@ export const FINGERS = [{ x: -.105, side: 1 }, { x: .105, side: 1 }, { x: 0, sid
 export const fingerRoot = ({ x, side }: typeof FINGERS[number]): Vector3 => new Vector3(x, -.055, side * .1);
 
 /** What a hand is made of. */
-export const HAND = ['hand', ...FINGERS.flatMap((_, i) => [`upper${i}`, `lower${i}`, `joint${i}`, `pad${i}`])] as const;
+export const HAND = ['hand', 'cupRod', 'cup', ...FINGERS.flatMap((_, i) => [`upper${i}`, `lower${i}`, `joint${i}`, `pad${i}`])] as const;
 const ARM = ['slide', 'first', 'rod', 'upper', 'upperRod', 'fore', 'foreRod', 'elbow', 'wrist', ...HAND] as const;
 export type Side = 'right' | 'left';
 export const SIDES: readonly Side[] = ['right', 'left'];
 export const BONES: readonly string[] = ['mount', 'support', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];
 
 /** What a part is made of: color, metalness and roughness. */
-export const PAINTS = { black: [0x171a20, .65, .3], edge: [0x30353d, .65, .3], dark: [0x0b0e12, .35, .42], steel: [0x656c75, .8, .28], rubber: [0x171b20, .05, .8] } as const;
+export const PAINTS = { black: [0x171a20, .65, .3], edge: [0x30353d, .65, .3], dark: [0x0b0e12, .35, .42], steel: [0x656c75, .8, .28], rubber: [0x171b20, .05, .8], cup: [0xb8432f, 0, .6] } as const;
 type Paint = keyof typeof PAINTS;
 export type Part = Readonly<{ bone: string; paint: Paint; geometry: BufferGeometry }>;
 type Point = readonly [number, number, number];
@@ -234,6 +234,8 @@ function piston(k: Kit, from: number, end: number, r: number) {
   k.rod(V(0, from, 0), V(0, end - .08, 0), r * .645, 'steel', 20);
   k.rod(V(0, end - .2, 0), V(0, end - .08, 0), r * .867, 'black', 20);
 }
+/** The suction cup in the palm, for what is too flat for fingers: how far below the middle of the hand its lip is, and how far it comes out, past the fingertips. */
+export const CUP = { lip: .18, travel: .49 } as const;
 /** How thick the tubes are, from the shoulder to the hand. */
 const THICK = { first: .09, upper: .081, fore: .071 } as const;
 function arm(k: Kit, side: Side) {
@@ -262,6 +264,12 @@ function arm(k: Kit, side: Side) {
   on('wrist').ball(.10625, 'black');
   const palm = [[0, -.10], [.13, -.10], [.155, -.07], [.155, -.025], [.135, .045], [.105, .11], [.085, .18], [.075, .24], [0, .25]] as const;
   on('hand').add('black', new LatheGeometry(palm.map(([r, y]) => new Vector2(r, y)), 24));
+  k.rod(V(0, -.118, 0), V(0, -.098, 0), .062, 'steel', 20);
+  // Two rods, one in the other, and a cup with two folds, which gives way when it meets a card.
+  on('cupRod').rod(V(0, -.125, 0), V(0, .15, 0), .036, 'edge', 16);
+  on('cup').rod(V(0, -.13, 0), V(0, .15, 0), .024, 'steel', 14);
+  const folds = [[.02, -.115], [.042, -.118], [.046, -.128], [.034, -.136], [.056, -.147], [.040, -.157], [.058, -.166], [.078, -CUP.lip], [.066, -CUP.lip], [.03, -.168], [0, -.166]] as const;
+  k.add('cup', new LatheGeometry(folds.map(([r, y]) => new Vector2(r, y)).reverse(), 24));
   FINGERS.forEach((f, i) => {
     on('hand').ball(.04, 'black', fingerRoot(f), 14);
     on(`upper${i}`).rod(V(0, -FINGER.upper / 2, 0), V(0, FINGER.upper / 2, 0), .032, 'edge', 12);

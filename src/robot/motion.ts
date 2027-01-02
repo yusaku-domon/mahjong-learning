@@ -16,6 +16,8 @@ export type ArmPose = Readonly<{
   /** The hand hangs down; `inward` and then `forward` turn it up, in radians. */
   inward: number; forward: number;
   open: number; flat: number;
+  /** How far the suction cup is out of the palm: 0 is inside, 1 is past the fingertips. */
+  cup: number;
   /** Where the shoulder is on its rail: 0 is beside the unit, 1 below it. */
   slide: number;
 }>;
@@ -29,7 +31,7 @@ export const ease = (v: number) => { const x = clamp(v); return x * x * x * (x *
 const mix = (a: number, b: number, s: number) => a + (b - a) * s;
 const pulse = (t: number, from: number, to: number) => t <= from || t >= to ? 0 : Math.sin(Math.PI * (t - from) / (to - from)) ** 2;
 
-const REST: ArmPose = { wrist: V(2.976, 0, 0), out: 2.8, inward: 0, forward: 0, open: .3, flat: 0, slide: 0 };
+const REST: ArmPose = { wrist: V(2.976, 0, 0), out: 2.8, inward: 0, forward: 0, open: .3, flat: 0, cup: 0, slide: 0 };
 const CALM: Eyes = { happy: 0, gaze: 0, y: 0 };
 /** The eyes go where the head goes. */
 const withEyes = (pitch: number, yaw: number): Eyes => ({ happy: 0, gaze: yaw * 150, y: pitch * 120 });
@@ -39,7 +41,7 @@ const both = (of: (side: Side) => ArmPose): Pose['arms'] => ({ right: of('right'
 /** From one pose of an arm to another: the wrist on a curve through `via`, and the rest along with it. */
 function between(from: ArmPose, to: ArmPose, via: readonly Vector3[]): (s: number) => ArmPose {
   const curve = new CatmullRomCurve3([from.wrist, ...via, to.wrist], false, 'centripetal');
-  return s => ({ wrist: curve.getPointAt(clamp(s)), out: mix(from.out, to.out, s), inward: mix(from.inward, to.inward, s), forward: mix(from.forward, to.forward, s), open: mix(from.open, to.open, s), flat: mix(from.flat, to.flat, s), slide: mix(from.slide, to.slide, s) });
+  return s => ({ wrist: curve.getPointAt(clamp(s)), out: mix(from.out, to.out, s), inward: mix(from.inward, to.inward, s), forward: mix(from.forward, to.forward, s), open: mix(from.open, to.open, s), flat: mix(from.flat, to.flat, s), cup: mix(from.cup, to.cup, s), slide: mix(from.slide, to.slide, s) });
 }
 
 export const NOD = 1.1, GLANCE = 1.5;
@@ -66,8 +68,8 @@ export type Room = Readonly<{ hand: number; right: readonly [y: number, z: numbe
 export function gestures({ hand, right, left, up: over, clap: { y: high, out, via } }: Room) {
   /** The arms cross in front of the lower edge of the screen, and the eyes stay free. The right one lies on top. */
   const crossed: Record<Side, ArmPose> = {
-    right: { wrist: V(-.22, ...right), out: 2.5, inward: 1.85, forward: 0, open: 0, flat: 1, slide: 0 },
-    left: { wrist: V(-.22, ...left), out: 2.5, inward: 1.85, forward: 0, open: 0, flat: 1, slide: 0 },
+    right: { wrist: V(-.22, ...right), out: 2.5, inward: 1.85, forward: 0, open: 0, flat: 1, cup: 0, slide: 0 },
+    left: { wrist: V(-.22, ...left), out: 2.5, inward: 1.85, forward: 0, open: 0, flat: 1, cup: 0, slide: 0 },
   };
   const crossing = { right: between(REST, crossed.right, [V(3, -.4, 1.3), V(2.1, right[0] + .62, 2.25)]), left: between(REST, crossed.left, [V(3, -.7, 1.3), V(2.2, left[0] + .2, 2.1)]) };
   function cross(t: number, hold = 1.8): Pose {
@@ -79,7 +81,7 @@ export function gestures({ hand, right, left, up: over, clap: { y: high, out, vi
     return { ...rest, pitch, arms: both(side => crossing[side](s(side))), eyes: { ...withEyes(pitch, 0), y: pitch * 120 - over * way } };
   }
   /** The hands stand up in front of the screen, below the eyes, and meet in the middle. */
-  const clapPose = (x: number): ArmPose => ({ wrist: V(x, high, 1.62), out, inward: 0, forward: 2.85, open: 0, flat: 1, slide: 0 });
+  const clapPose = (x: number): ArmPose => ({ wrist: V(x, high, 1.62), out, inward: 0, forward: 2.85, open: 0, flat: 1, cup: 0, slide: 0 });
   const raising = between(REST, clapPose(TOUCH + APART), via);
   function clap(t: number, times = 8): Pose {
     const end = clapLength(times), up = ease(t / RAISE) * (1 - ease((t - end + RAISE) / RAISE)), beat = (t - RAISE) / CLAP;
@@ -134,14 +136,14 @@ export function turn(t: number, length: number, side: Side, places: Places): Tur
 /** From one pose of an arm to another that may move: up first, then over, and down at the end, with the fingers wide for what is to be taken. */
 export function over(from: ArmPose, to: ArmPose, s: number, takes: boolean): ArmPose {
   const way = ease((s - .16) / .68), up = ease(Math.min(s, 1 - s) / .34), far = Math.min(1, from.wrist.distanceTo(to.wrist) / 2.5);
-  const all = (key: 'inward' | 'forward' | 'open' | 'flat' | 'slide') => mix(from[key], to[key], way);
+  const all = (key: 'inward' | 'forward' | 'open' | 'flat' | 'cup' | 'slide') => mix(from[key], to[key], way);
   // It goes around the edge of the screen: forward before it goes in, and in the other order on its way back.
   const wrist = from.wrist.clone().lerp(to.wrist, way), beside = clamp(1 - wrist.z / 2);
   wrist.x = mix(from.wrist.x, to.wrist.x, ease((s - (takes ? .28 : .14)) / .58));
   wrist.add(V(.7 * beside * far, .5 + .2 * far, .5 * far).multiplyScalar(up));
   // The elbow comes in only when the hand is well before the screen, and goes out first.
   const out = mix(from.out, to.out, takes ? ease((s - .4) / .6) : ease(s / .6));
-  return { wrist, out, inward: all('inward'), forward: all('forward'), open: all('open') + (takes ? 1.1 * ease(Math.min(s / .4, (1 - s) / .12)) : 0), flat: all('flat'), slide: Math.min(all('slide'), workSlide(wrist, out)) };
+  return { wrist, out, inward: all('inward'), forward: all('forward'), open: all('open') + (takes ? 1.1 * ease(Math.min(s / .4, (1 - s) / .12)) : 0), flat: all('flat'), cup: all('cup'), slide: Math.min(all('slide'), workSlide(wrist, out)) };
 }
 /** Both shoulders go down their rail and up again. */
 export const SLIDE = 3.4;

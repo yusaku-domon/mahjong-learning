@@ -2,7 +2,7 @@ import { Bone, Color, DataTexture, Euler, Group, Matrix4, MeshStandardMaterial, 
 import { bend, finger, PALM } from './arm';
 import { rest, type ArmPose, type Pose } from './motion';
 import type { Screen } from './screen';
-import { ANCHOR, BACK, BONES, FINGERS, HAND, joined, outsideAt, PAINTS, partsOf, shoulderAt, SIDES, slideAngle, SUPPORT, type Side } from './shape';
+import { ANCHOR, BACK, BONES, CUP, FINGERS, HAND, joined, outsideAt, PAINTS, partsOf, shoulderAt, SIDES, slideAngle, SUPPORT, type Side } from './shape';
 
 const UP = new Vector3(0, 1, 0), X = new Vector3(1, 0, 0), Z = new Vector3(0, 0, 1);
 
@@ -49,6 +49,7 @@ export class Rig {
     const hand = on('hand'), into = (v: Vector3) => v.multiplyScalar(this.hand).applyQuaternion(turned).add(hand.position);
     hand.quaternion.copy(turned);
     hand.position.copy(new Vector3(0, -PALM * this.hand, 0).applyQuaternion(turned).add(nodes[2]!));
+    for (const [name, share] of [['cupRod', .5], ['cup', 1]] as const) { on(name).quaternion.copy(turned); on(name).position.copy(into(new Vector3(0, -CUP.travel * share * pose.cup, 0))); }
     FINGERS.forEach((f, i) => {
       const { root, knuckle, tip } = finger(f, pose), [a, b, c] = [root, knuckle, tip].map(into);
       lay(on(`upper${i}`), a!, b!); lay(on(`lower${i}`), b!, c!);
