@@ -116,7 +116,7 @@ bar.addEventListener('click', event => {
 });
 slider.addEventListener('input', () => { state.playing = false; state.time = Number(slider.value); press(); });
 
-const fingers = new Map<number, { x: number; y: number }>(), closer = (by: number) => { state.near = Math.max(.15, Math.min(2.5, state.near * by)); };
+const fingers = new Map<number, { x: number; y: number }>(), closer = (by: number) => { state.near = Math.max(.05, Math.min(2.5, state.near * by)); };
 canvas.addEventListener('pointerdown', e => { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointermove', e => {
   const was = fingers.get(e.pointerId);

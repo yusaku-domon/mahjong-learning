@@ -56,6 +56,10 @@ export class Rig {
       const { root, knuckle, tip } = finger(f, pose), [a, b, c] = [root, knuckle, tip].map(into);
       lay(on(`upper${i}`), a!, b!); lay(on(`lower${i}`), b!, c!);
       on(`joint${i}`).position.copy(b!); on(`pad${i}`).position.copy(c!);
+      // A finger moves across the hand, and so does its pin. The pad stays upright, flat on what is held, and only follows a stretched finger.
+      const across = X.clone().applyQuaternion(turned), down = c!.clone().sub(b!).normalize();
+      on(`lower${i}`).quaternion.setFromRotationMatrix(new Matrix4().makeBasis(across, down, across.clone().cross(down)));
+      on(`pad${i}`).quaternion.copy(turned).multiply(new Quaternion().setFromAxisAngle(X, Math.atan2(knuckle.z - tip.z, knuckle.y - tip.y) * pose.flat));
     });
   }
   /** Turns the cheeks of the wrist so that the bolt between them lies across both the arm, which comes along `down`, and the hand. */

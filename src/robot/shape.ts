@@ -284,9 +284,18 @@ function arm(k: Kit, side: Side) {
   FINGERS.forEach((f, i) => {
     on('hand').ball(.04, 'black', fingerRoot(f), 14);
     on(`upper${i}`).rod(V(0, -FINGER.upper / 2, 0), V(0, FINGER.upper / 2, 0), .032, 'edge', 12);
-    on(`lower${i}`).rod(V(0, -FINGER.lower / 2, 0), V(0, FINGER.lower / 2, 0), .035, 'black', 12);
+    // The last link ends in a small fork, and the pad turns on the pin in it.
+    const tip = FINGER.lower / 2, inner = -f.side, wide = f.side < 0 ? .11 : .08;
+    on(`lower${i}`).rod(V(0, -tip, 0), V(0, tip - .05, 0), .035, 'black', 12);
+    for (const x of [-.027, .027]) { k.box(.014, .056, .042, 'black', x, tip - .028, 0); k.rod(V(x - .007, tip, 0), V(x + .007, tip, 0), .025, 'black', 14); }
+    k.rod(V(-.041, tip, 0), V(.041, tip, 0), .014, 'steel', 10);
     on(`joint${i}`).ball(f.side < 0 ? .040 : .047, 'steel', undefined, 14);
-    on(`pad${i}`).ball(PAD, 'rubber', undefined, 14);
+    // Seen from the pin, the pad lies toward the other fingers, with its face `PAD` away.
+    on(`pad${i}`).rod(V(-.017, 0, 0), V(.017, 0, 0), .021, 'edge', 12);
+    k.box(.03, .034, .024, 'edge', 0, 0, inner * .012);
+    k.rounded(wide, .088, .008, .024, 'black', 0, 0, inner * .022);
+    k.rounded(wide - .008, .082, .014, .024, 'rubber', 0, 0, inner * (PAD - .0105));
+    for (const y of [-.026, 0, .026]) k.box(wide - .016, .005, .004, 'dark', 0, y, inner * (PAD - .0012));
   });
 }
 export function partsOf(): Part[] {
