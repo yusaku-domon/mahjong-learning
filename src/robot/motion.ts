@@ -25,8 +25,10 @@ export type ArmPose = Readonly<{
 }>;
 /** `lid` is how far the upper lids come down, `slant` how they lie: more is determined, and less than nothing is sad. `dots` counts the points of a thought, and `aside` is where they are: 0 is in the middle, 1 above the eye toward +x. */
 export type Eyes = Readonly<{ happy: number; gaze: number; y: number; lid?: number; slant?: number; dots?: number; aside?: number }>;
+/** How what holds the head moves: up, to the side and forward, as lengths, and `sway` is an angle around the ceiling. Only a support with joints for it can do that. */
+export type Hang = Readonly<{ lift?: number; side?: number; reach?: number; sway?: number }>;
 /** `roll` tilts the head to a side. `ride` is how far the robot has gone along the rail on the ceiling. */
-export type Pose = Readonly<{ pitch: number; yaw: number; swing: number; roll?: number; ride?: number; arms: Readonly<Record<Side, ArmPose>>; eyes: Eyes }>;
+export type Pose = Readonly<{ pitch: number; yaw: number; swing: number; roll?: number; ride?: number; hang?: Hang; arms: Readonly<Record<Side, ArmPose>>; eyes: Eyes }>;
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
 export const clamp = (v: number) => Math.max(0, Math.min(1, v));

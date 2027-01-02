@@ -7,6 +7,7 @@ import { straight } from '../src/robot/shape';
 import { SEATED } from '../src/scene/robots';
 import { ROBOT } from '../src/scene/view';
 import { carryCard, CARRY_LENGTH, Cards, fan, FAN_LENGTH, type Trial } from './cards';
+import { HANGING } from './hanging';
 import { HOLDS } from './holds';
 import { relaxed } from './poses';
 import { PLACES } from './seats';
@@ -21,6 +22,7 @@ const HANDS = { game: { label: '対局と同じ', size: ROBOT.hand, gestures: SE
 const MOVES: Record<string, { label: string; length: number; at?: (t: number, g: Gestures) => Pose; beside?: Pose; cards?: (t: number, hand: number) => Trial }> = {
   rest: { label: '止まる', length: 0, at: () => rest },
   poses: { label: 'ポーズ比べ', length: 0, at: () => rest, beside: relaxed },
+  ...HANGING,
   nod: { label: '頷く', length: NOD, at: t => nod(t) },
   glance: { label: '見る', length: GLANCE, at: t => glance(t, 1) },
   glad: { label: '喜ぶ', length: GLAD, at: t => glad(t) },
@@ -64,6 +66,10 @@ const GROUNDS = { light: { label: '明るい', color: '#cfd8dc' }, dark: { label
 /** What holds the head. With `all` they hang side by side. */
 const HUNG = { all: { label: '4つ並べる' }, ...HOLDS };
 const SETS = { hold: ['支え', HUNG], move: ['動き', MOVES], view: ['見る所', VIEWS], eyes: ['目', EYES], hand: ['手の大きさ', HANDS], ground: ['背景', GROUNDS] } as const;
+type Row = readonly [set: string, label: string, all: Readonly<Record<string, { readonly label: string }>>];
+/** The rows of buttons. What the support does has one of its own. */
+const ROWS: readonly Row[] = Object.entries(SETS).flatMap(([name, [label, all]]): Row[] => name === 'move'
+  ? [[name, '支えの動き', HANGING], [name, label, Object.fromEntries(Object.entries(all).filter(([value]) => !(value in HANGING)))]] : [[name, label, all]]);
 type State = { hold: keyof typeof HUNG; move: string; view: string; eyes: string; hand: keyof typeof HANDS; ground: keyof typeof GROUNDS; yaw: number; pitch: number; near: number; time: number; playing: boolean };
 
 /** Kept over a reload, as the page is loaded anew whenever the model is changed. */
@@ -78,7 +84,7 @@ const state: State = { ...kept() };
 addEventListener('pagehide', () => { try { sessionStorage.setItem(KEPT, JSON.stringify(state)); } catch { /* A private window may not keep anything. */ } });
 
 const app = document.querySelector<HTMLElement>('#app')!;
-app.innerHTML = `<main id="stage"><canvas aria-label="ロボット1体。ドラッグで回り、ホイールで大きさが変わります"></canvas><span id="load">ドラッグで回転、ホイールで拡大</span></main><div class="bar"><div class="set time"><button id="play"></button><input type="range" min="0" step="0.01" aria-label="時間"><span id="clock"></span></div>${Object.entries(SETS).map(([name, [label, all]]) =>
+app.innerHTML = `<main id="stage"><canvas aria-label="ロボット1体。ドラッグで回り、ホイールで大きさが変わります"></canvas><span id="load">ドラッグで回転、ホイールで拡大</span></main><div class="bar"><div class="set time"><button id="play"></button><input type="range" min="0" step="0.01" aria-label="時間"><span id="clock"></span></div>${ROWS.map(([name, label, all]) =>
   `<div class="set" role="group" aria-label="${label}"><span>${label}</span>${Object.entries(all).map(([value, one]) => `<button data-set="${name}" data-value="${value}">${one.label}</button>`).join('')}</div>`).join('')}</div>`;
 const stage = app.querySelector<HTMLElement>('#stage')!, canvas = app.querySelector('canvas')!, bar = app.querySelector<HTMLElement>('.bar')!, slider = bar.querySelector('input')!, play = bar.querySelector<HTMLButtonElement>('#play')!, clock = bar.querySelector('#clock')!;
 

@@ -14,10 +14,11 @@ export class Rig {
   /** Whether each hand is where the pose wants it. */
   readonly reached: Record<Side, boolean> = { right: true, left: true };
   /** `hand` is how large the hands are on the arms. */
-  constructor(readonly hand = 1) {
-    this.bones = Object.fromEntries(BONES.map(name => [name, Object.assign(new Bone(), { name })]));
+  constructor(readonly hand = 1, private hold?: Hold) {
+    const all = [...BONES, ...hold?.bones ?? []];
+    this.bones = Object.fromEntries(all.map(name => [name, Object.assign(new Bone(), { name })]));
     for (const side of SIDES) for (const name of HAND) this.bones[`${side}.${name}`]!.scale.setScalar(hand);
-    for (const name of BONES) (name.includes('.') ? this.bones.body! : this.root).add(this.bones[name]!);
+    for (const name of all) (name.includes('.') ? this.bones.body! : this.root).add(this.bones[name]!);
     this.pose(rest);
   }
   pose(pose: Pose): void {
@@ -29,12 +30,23 @@ export class Rig {
     this.bones.fork!.quaternion.setFromEuler(new Euler(pose.pitch, pose.yaw, 0, 'YXZ'));
     // The back of the head stays on the end of the support.
     for (const part of [body, this.bones.fork!]) part.position.copy(SUPPORT).applyQuaternion(support.quaternion).add(ANCHOR).sub(BACK.clone().applyQuaternion(part.quaternion));
+    if (this.hold) this.hang(this.hold, pose);
     for (const side of SIDES) this.arm(side, pose.arms[side]);
   }
+  /** The same for a support that moves by itself. The hands go along with the head. */
+  private hang(hold: Hold, { hang = {}, pitch, yaw, roll = 0, swing }: Pose) {
+    const usual = SUPPORT.clone().applyAxisAngle(UP, swing).add(ANCHOR), { foot, lean } = hold.lay(name => this.bones[name]!, usual, hang, yaw), leans = new Quaternion().setFromAxisAngle(Z, lean);
+    for (const [part, turn] of [[this.bones.body!, roll - .35 * lean], [this.bones.fork!, 0]] as const) {
+      part.quaternion.copy(leans).multiply(new Quaternion().setFromEuler(new Euler(pitch, yaw, turn, 'YXZ')));
+      part.position.copy(foot).sub(BACK.clone().applyQuaternion(part.quaternion));
+    }
+    this.moved.copy(foot).sub(usual);
+  }
+  private moved = new Vector3();
   private arm(side: Side, pose: ArmPose) {
     const sign = side === 'right' ? 1 : -1, body = this.bones.body!, back = body.quaternion.clone().invert(), on = (name: string) => this.bones[`${side}.${name}`]!;
     const over = (v: Vector3) => new Vector3(v.x * sign, v.y, v.z);
-    const { from, elbow, wrist, reached } = bend(over(over(pose.wrist).sub(body.position).applyQuaternion(back)), pose.out, pose.slide);
+    const { from, elbow, wrist, reached } = bend(over(over(pose.wrist).add(this.moved).sub(body.position).applyQuaternion(back)), pose.out, pose.slide);
     this.reached[side] = reached;
     const angle = slideAngle(pose.slide);
     on('slide').position.set(0, BACK.y, 0);
@@ -116,10 +128,10 @@ export class RobotLook {
   readonly rim: { value: number };
   readonly geometry: BufferGeometry;
   readonly material: MeshStandardMaterial;
-  constructor(rim = 0, hold?: Hold) {
+  constructor(rim = 0, readonly hold?: Hold) {
     this.rim = { value: rim };
     const parts = partsOf(hold), paints = Object.values(PAINTS);
-    this.geometry = joined(parts);
+    this.geometry = joined(parts, [...BONES, ...hold?.bones ?? []]);
     parts.forEach(p => p.geometry.dispose());
     const strip = (texels: number[][]) => { const t = new DataTexture(new Uint8Array(texels.flat()), paints.length, 1); t.minFilter = t.magFilter = NearestFilter; t.needsUpdate = true; return t; };
     const map = strip(paints.map(([color]) => [color >> 16, color >> 8 & 255, color & 255, 255])), rough = strip(paints.map(([, metal, r]) => [0, Math.round(r * 255), Math.round(metal * 255), 255]));
@@ -139,10 +151,11 @@ export class Robot {
   readonly rig: Rig;
   private skin: SkinnedMesh;
   constructor(look: RobotLook, readonly screen: Screen, hand = 1) {
-    this.rig = new Rig(hand);
+    this.rig = new Rig(hand, look.hold);
+    const names = [...BONES, ...look.hold?.bones ?? []];
     this.skin = new SkinnedMesh(look.geometry, look.material);
     // The parts are kept in the space of their bones already.
-    this.skin.bind(new Skeleton(BONES.map(b => this.rig.bones[b]!), BONES.map(() => new Matrix4())), new Matrix4());
+    this.skin.bind(new Skeleton(names.map(b => this.rig.bones[b]!), names.map(() => new Matrix4())), new Matrix4());
     this.skin.boundingSphere = new Sphere(new Vector3(0, 0, .5), 7.5);
     this.skin.castShadow = true;
     this.rig.bones.body!.add(screen.group);

@@ -1,5 +1,7 @@
+import type { Bone } from 'three';
 import { BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, LatheGeometry, Matrix4, Quaternion, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Hang } from './motion';
 
 /**
  * The look of a robot with a television for a head, hung from the ceiling. Designed by the user with Codex; only
@@ -74,12 +76,12 @@ export class Kit {
   rod(a: Vector3, b: Vector3, r: number, paint: Paint, round = 16) { this.add(paint, new CylinderGeometry(r, r, a.distanceTo(b), round), along(a, b)); }
   ball(r: number, paint: Paint, at = V(0, 0, 0), round = 24) { this.add(paint, new SphereGeometry(r, round, Math.round(round * .7)).translate(at.x, at.y, at.z)); }
   cable(points: readonly Point[], r = .035, steps = 28) { this.add('rubber', new TubeGeometry(new CatmullRomCurve3(points.map(p => V(...p))), steps, r, 6, false)); }
-  /** A cable that bends, `r` thick: a ring of points on each of its bones. */
-  flexible(bones: readonly string[], r: number) {
+  /** A cable that bends, `r` thick: a ring of points on each of its bones, `deep` in front of the bone. */
+  flexible(bones: readonly string[], r: number, deep = 0) {
     const sides = 7, points: number[] = [], normals: number[] = [], index: number[] = [];
     bones.forEach((_, i) => { for (let j = 0; j < sides; j++) {
       const a = j / sides * Math.PI * 2, x = Math.cos(a), z = Math.sin(a), here = i * sides + j, next = i * sides + (j + 1) % sides;
-      points.push(r * x, 0, r * z); normals.push(x, 0, z);
+      points.push(r * x, 0, r * z + deep); normals.push(x, 0, z);
       if (i) index.push(here - sides, here, next, here - sides, next, next - sides);
     } });
     const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(points), 3)).setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3)).setAttribute('uv', new BufferAttribute(new Float32Array(points.length / 3 * 2), 2));
@@ -241,14 +243,20 @@ export function carriage(k: Kit) {
   k.rod(V(pole, 3.3, deep), V(pole, 3.365, deep), .24, 'edge', 32);
   for (const turned of [1, 3, 5, 7]) k.bolt(V(pole + .2 * Math.cos(turned * Math.PI / 4), 3.3, deep + .2 * Math.sin(turned * Math.PI / 4)), V(0, -1, 0), .024);
 }
-/** The pole below the carriage, and the bar that holds the support. */
-function mount(k: Kit) {
+/** The way of the cable from the carriage, down the pole and under the bar to the block, and where clips hold it there. */
+export function mountCable(): { points: Point[]; clips: Vector3[]; way: Vector3 } {
+  const turn = Math.atan2(.85, 1.53), under = (x: number) => V(-.115 + x * Math.cos(turn), 2.01, -1.225 + x * Math.sin(turn)).add(V(Math.sin(turn), 0, -Math.cos(turn)).multiplyScalar(.09));
+  const beneath = (x: number): Point => { const p = under(x); return [p.x, p.y, p.z]; };
+  return { clips: [.22, -.09, -.4].map(under), way: V(Math.cos(turn), 0, Math.sin(turn)), points: [...([[3.35, -1.115], [3.22, -1.11], [3.06, -1.03], [2.9, -1], [2.3, -1], [1.7, -1], [1.36, -1]] as const).map(([y, z]): Point => [.65, y - LOW, z]), [.62, 2.51, -1.08], [.46, 2.34, -1.22], [.41, 2.1, -1.21], beneath(.28), beneath(0), beneath(-.42), [-.76, 2.0, -1.88], [-.95, 2.04, -1.92], [-.99, 2.15, -1.85]] };
+}
+/** The pole below the carriage, and the bar that holds the support. `wired` is with the cable that lies on them. */
+export function mount(k: Kit, wired = true) {
   k.bone = 'mount';
   const { x: pole, z: deep } = POLE;
   k.rod(V(pole, 2.35 + LOW, deep), V(pole, 3.32, deep), .15, 'black', 28);
   // The straps that hold the cable on the pole.
   for (const y of [2.72, 2.02]) { k.rod(V(pole, y - .03, deep), V(pole, y + .03, deep), .158, 'edge', 28); k.clip(V(pole, y, -1), UP, .038); }
-  k.plug(V(pole, 3.35, -1.115), V(0, -1, 0), .038);
+  if (wired) k.plug(V(pole, 3.35, -1.115), V(0, -1, 0), .038);
   k.frame.makeTranslation(ASIDE, LOW, 0);
   k.rod(V(.65, 2.23, -.8), V(.65, 2.42, -.8), .21, 'edge');
   k.rounded(.34, .38, .34, .07, 'black', -.88, 2.23, -1.65);
@@ -257,10 +265,9 @@ function mount(k: Kit) {
   k.rod(V(-.88, 1.985, -1.65), V(-.88, 2.0, -1.65), .17, 'steel', 32);
   k.bolt(V(-.88, 2.44, -1.65), UP, .07);
   // The power comes from the carriage: the cable goes straight down the pole, lies under the bar and comes up behind the block.
-  const turn = Math.atan2(.85, 1.53), under = (x: number) => V(-.115 + x * Math.cos(turn), 2.01, -1.225 + x * Math.sin(turn)).add(V(Math.sin(turn), 0, -Math.cos(turn)).multiplyScalar(.09));
-  const beneath = (x: number): Point => { const p = under(x); return [p.x, p.y, p.z]; };
-  k.cable([...([[3.35, -1.115], [3.22, -1.11], [3.06, -1.03], [2.9, -1], [2.3, -1], [1.7, -1], [1.36, -1]] as const).map(([y, z]): Point => [.65, y - LOW, z]), [.62, 2.51, -1.08], [.46, 2.34, -1.22], [.41, 2.1, -1.21], beneath(.28), beneath(0), beneath(-.42), [-.76, 2.0, -1.88], [-.95, 2.04, -1.92], [-.99, 2.15, -1.85]], .038, 64);
-  for (const x of [.22, -.09, -.4]) k.clip(under(x), V(Math.cos(turn), 0, Math.sin(turn)), .038);
+  const { points, clips, way } = mountCable();
+  if (wired) k.cable(points, .038, 64);
+  for (const at of clips) k.clip(at, way, .038);
   // The clamp around the pole, with its two bolts.
   for (const y of [2.27, 2.38]) k.bolt(V(.65, y, -.59), V(0, 0, 1), .03);
   k.box(.012, .2, .02, 'dark', .65, 2.325, -.592);
@@ -278,7 +285,7 @@ function mount(k: Kit) {
   k.frame.identity();
 }
 /** The slanted arm between the bar and the head. It turns a little around its upper end: two plates on bolts, with a gas spring between them that carries the head. */
-function support(k: Kit) {
+export function support(k: Kit) {
   k.bone = 'support';
   // The arm slants to the side only, so that its bolts, the foot and the link are all straight.
   const top = V(.13, -.37, SUPPORT.z), low = SUPPORT.clone().add(V(0, .33, 0)), length = top.distanceTo(low), h = length / 2;
@@ -425,23 +432,25 @@ function arm(k: Kit, side: Side) {
 }
 /** The parts of a rail. */
 export function railOf(track: Track): Part[] { const k = new Kit(); k.bone = 'mount'; beam(k, track); return k.parts; }
-/** What holds the head, between the carriage on the ceiling and the fork behind the screen. */
-export type Hold = (k: Kit) => void;
-const usual: Hold = k => { mount(k); support(k); };
-export function partsOf(hold = usual): Part[] {
+/**
+ * What holds the head, between the carriage on the ceiling and the fork behind the screen, when it can move: its own bones, its parts on them,
+ * and how the bones lie when the bolt of the fork is to be at `foot`. It tells where that bolt really gets, and how far it leans to a side.
+ */
+export type Hold = Readonly<{ bones: readonly string[]; build: (k: Kit) => void; lay: (on: (name: string) => Bone, foot: Vector3, hang: Hang, yaw: number) => { foot: Vector3; lean: number } }>;
+export function partsOf(hold?: Hold): Part[] {
   const k = new Kit();
-  head(k); carriage(k); hold(k); k.frame.identity(); SIDES.forEach(side => arm(k, side));
+  head(k); carriage(k); if (hold) hold.build(k); else { mount(k); support(k); } k.frame.identity(); SIDES.forEach(side => arm(k, side));
   return k.parts;
 }
 /** All parts as one skinned shape. The first coordinate of the texture tells the paint. */
-export function joined(parts: readonly Part[]): BufferGeometry {
+export function joined(parts: readonly Part[], order = BONES): BufferGeometry {
   const paints = Object.keys(PAINTS);
   const all = parts.map(({ bone, bones, paint, geometry }) => {
     const g = geometry.clone(), n = g.getAttribute('position').count, u = (paints.indexOf(paint) + .5) / paints.length;
     if (!g.index) g.setIndex(Array.from({ length: n }, (_, i) => i));
     g.clearGroups();
     g.setAttribute('uv', new BufferAttribute(new Float32Array(n * 2).map((_, i) => i % 2 ? .5 : u), 2));
-    g.setAttribute('skinIndex', new BufferAttribute(new Uint8Array(n * 4).map((_, i) => i % 4 ? 0 : BONES.indexOf(bones?.[i / 4] ?? bone)), 4));
+    g.setAttribute('skinIndex', new BufferAttribute(new Uint8Array(n * 4).map((_, i) => i % 4 ? 0 : order.indexOf(bones?.[i / 4] ?? bone)), 4));
     g.setAttribute('skinWeight', new BufferAttribute(new Float32Array(n * 4).map((_, i) => i % 4 ? 0 : 1), 4));
     return g;
   });
