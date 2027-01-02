@@ -4,9 +4,10 @@ import { botCall, botThrow } from '../src/core/bot';
 import { call, claim, discard, draw, newGame, nextSlot, pass, type Game, type Seat } from '../src/core/game';
 import { carry, LIFT, NEXT, PAUSE, pose, REACH, type Pose } from '../src/scene/flight';
 import { atSeat, handPose, meldPoses, opening, RIM, riverPose, SMALL, TILE, wallPose } from '../src/scene/layout';
-import { SeatRobots } from '../src/scene/robots';
+import { SeatRobots, TRACK } from '../src/scene/robots';
 import { ROBOT } from '../src/scene/view';
 import { WAITING } from '../src/robot/motion';
+import { POLE } from '../src/robot/hold';
 import { SIDES } from '../src/robot/shape';
 import { gap, gapToBox, HEAD, rodsOf, type Rod } from './rods';
 
@@ -89,6 +90,12 @@ function measure(low: Lowest, robots: SeatRobots, others: ReadonlyMap<string, Po
   const arms = [1, 2, 3].map(seat => rods(robots, seat)), tiles = [...others].map(([name, p]) => ({ name, ...solid(p) }));
   arms.forEach(([right, left], i) => {
     const into = robots.players[i]!.robot.rig.bones.body!.matrixWorld.clone().invert();
+    // The lower edge of the screen stays above the table and what lies on it.
+    for (let n = 0; n <= 20; n++) for (const z of [-.1, .17]) {
+      const p = robots.players[i]!.robot.rig.bones.body!.localToWorld(new Vector3(-2.43 + 4.86 * n / 20, -1.38, z));
+      if (Math.max(Math.abs(p.x), Math.abs(p.z)) < RIM.outer) low.note('screen', p.y - RIM.top, `${i + 1} ${where}`);
+      for (const t of tiles) if (t.at.distanceTo(p) < .6) low.note('screen', gapToBox([p, p, 0], t.box, t.into), `${i + 1} ${t.name} ${where}`);
+    }
     // The upper link begins right beside the head.
     for (const arm of [right!, left!]) for (const [a, b, r] of arm.slice(1)) for (const box of HEAD) low.note('head', gapToBox([a, b, r / ROBOT.scale], box, into), `${i + 1} ${where}`);
     for (const a of right!) for (const b of left!) low.note('own arms', gap(a, b), `${i + 1} ${where}`);
@@ -132,15 +139,17 @@ describe('the hands of the robots in the game', () => {
     expect(farthest).toBeLessThan(1);
   });
   it('never jump', () => {
-    const before = new Map<string, Vector3>();
+    const names = SIDES.flatMap(side => [`${side}.hand`, `${side}.elbow`, `${side}.pad0`]), before: Vector3[][] = [[], [], []];
     let most = 0;
-    play(12, (robots, { kind, seat }, _, u, now) => robots.players.forEach((p, i) => {
-      p.robot.group.updateMatrixWorld(true);
-      for (const name of SIDES.flatMap(side => [`${side}.hand`, `${side}.elbow`, `${side}.pad0`])) {
-        const at = p.robot.rig.bones[name]!.getWorldPosition(new Vector3()), was = before.get(i + name);
-        if (was) { const d = at.distanceTo(was); most = Math.max(most, d); expect(d, `${i + 1} ${name}, ${kind} ${seat} at ${u.toFixed(2)}, ${Math.round(now)}`).toBeLessThan(.1); }
-        before.set(i + name, at);
-      }
+    play(12, (robots, { kind, seat }, _, u, now) => robots.players.forEach(({ robot: { rig: { bones } } }, i) => {
+      // All of these hang on the head, so nothing else has to be brought up to date.
+      bones.body!.updateWorldMatrix(true, false);
+      names.forEach((name, n) => {
+        const at = bones[name]!.position.clone().applyMatrix4(bones.body!.matrixWorld), was = before[i]![n], d = was ? at.distanceTo(was) : 0;
+        if (!(d < .1)) expect.fail(`${d} ${i + 1} ${name}, ${kind} ${seat} at ${u.toFixed(2)}, ${Math.round(now)}`);
+        most = Math.max(most, d);
+        before[i]![n] = at;
+      });
     }), 1, 1, 1, FRAME / 16);
     expect(most).toBeGreaterThan(.01);
   }, 20_000);
@@ -197,13 +206,26 @@ describe('the gestures', () => {
     const robots = new SeatRobots(), low = new Lowest();
     start(robots);
     for (let now = 1000, n = 0; now < 1000 + seconds * 1000; now += FRAME) if (robots.update(now).changed && n++ % every === 0) sets.forEach(({ others }, i) => measure(low, robots, others, `set ${i} at ${Math.round(now)}`));
-    for (const [key, gap] of [['tiles', .03], ['table', .03], ['own arms', .005], ['neighbors', .1], ['head', .02]] as const) expect(low.all[key]?.[0] ?? 9, `${key} ${low.all[key]?.[1]}`).toBeGreaterThan(gap);
+    for (const [key, gap] of [['tiles', .03], ['table', .03], ['own arms', .005], ['neighbors', .1], ['head', .02], ['screen', .05]] as const) expect(low.all[key]?.[0] ?? 9, `${key} ${low.all[key]?.[1]}`).toBeGreaterThan(gap);
   };
   it('pass the time over the tiles', () => doing(robots => robots.wait(true, 1000), 60, 4), 20_000);
+  it.each(SEATS)('lean over the tiles after riichi, or are startled by it (seat %i)', seat => doing(robots => robots.ready(seat, 1000), 5, 2), 20_000);
+  it.each([1, 2, 3] as const)('swing for joy beside one that has lost (seat %i)', seat => doing(robots => { for (const p of robots.players) if (p.seat === seat) robots.glad(seat, 1000); else robots.lost(p.seat, 1000); }, 6, 2), 20_000);
+  it('hang their arms beside the table after a loss', () => doing(robots => ([1, 2, 3] as const).forEach(seat => robots.lost(seat, 1000)), 6, 1), 20_000);
+  it('leave room for the hands of the others, also when someone leans over the table', () => {
+    const low = new Lowest(), leaning = new Set<Object3D>();
+    play(2027, (robots, { kind, seat, others }, tile, u, now) => {
+      if (kind === 'throw' && seat && u === 1 && !leaning.has(tile)) { leaning.add(tile); robots.ready(seat, now); }
+      measure(low, robots, others, `${kind} ${seat} at ${u.toFixed(2)}, ${Math.round(now)}`);
+    }, 4);
+    expect(leaning.size).toBeGreaterThan(20);
+    expect(low.all.tiles![0], low.all.tiles![1]).toBeGreaterThan(-.012);
+    for (const key of ['own arms', 'table', 'neighbors', 'head']) expect(low.all[key]![0], `${key} ${low.all[key]![1]}`).toBeGreaterThan(.005);
+  }, 20_000);
   it('clap over the tiles', () => doing(robots => robots.cheer(4, 1.25, 1000), 5, 1), 20_000);
 });
 describe('the robots by themselves', () => {
-  type Shown = [{ happy: number }, number, number | null];
+  type Shown = [{ happy: number; dots: number; lid: number; slant: number }, number, number | null];
   const face = (robots: SeatRobots, i: number) => (robots.players[i]!.robot.screen as unknown as { shown: Shown }).shown;
   /** Goes on for so many seconds, and tells for how many of them something new was to be seen. */
   const run = (robots: SeatRobots, from: number, seconds: number, each: (now: number) => void = () => {}) => {
@@ -231,11 +253,60 @@ describe('the robots by themselves', () => {
   it('stop soon when the learner goes on', () => {
     const robots = new SeatRobots();
     robots.wait(true, 1000);
-    const { from } = WAITING.find(w => w.says === '腕を組む')!, folded = 1000 + (from + 2) * 1000;
-    run(robots, 1000, folded / 1000 - 1);
-    robots.wait(false, folded);
-    expect(run(robots, folded, 3)).toBeLessThan(1);
+    const { from } = WAITING.find(w => w.says === '悩む')!, deep = 1000 + (from + 2) * 1000;
+    run(robots, 1000, deep / 1000 - 1);
+    robots.wait(false, deep);
+    expect(run(robots, deep, 4)).toBeLessThan(1.6);
     expect(robots.due).toBe(null);
+  });
+  describe('that think', () => {
+    const { from, seat } = WAITING.find(w => w.says === '悩む')!, hand = (robots: SeatRobots) => { robots.group.updateMatrixWorld(true); return rig(robots, seat).bones['right.hand']!; };
+    /** Starts to wait, and stops at a time within the thought. */
+    const until = (into: number, each: (robots: SeatRobots) => void = () => {}) => { const robots = new SeatRobots(), stop = 1000 + (from + into) * 1000; robots.wait(true, 1000); run(robots, 1000, stop / 1000 - 1, () => each(robots)); return { robots, stop }; };
+    it('show dots, and take the hand back without a jump whenever the learner goes on', () => {
+      for (let into = .4; into < 6; into += .35) {
+        let was: Vector3 | null = null, turned = new Quaternion(), dots = 0, most = 0, turns = 0;
+        const look = (robots: SeatRobots) => { const at = hand(robots).getWorldPosition(new Vector3()), is = hand(robots).getWorldQuaternion(new Quaternion()); if (was) { most = Math.max(most, at.distanceTo(was)); turns = Math.max(turns, is.angleTo(turned)); } was = at; turned = is; dots = Math.max(dots, face(robots, seat - 1)[0].dots); };
+        const { robots, stop } = until(into, look);
+        if (into > 2.5) expect(dots).toBeGreaterThan(2.5);
+        robots.wait(false, stop);
+        run(robots, stop, 4, () => look(robots));
+        // It goes back three times as fast.
+        expect(most, `after ${into.toFixed(2)}`).toBeLessThan(.32);
+        expect(turns, `after ${into.toFixed(2)}`).toBeLessThan(.7);
+        expect(face(robots, seat - 1)[0].dots).toBe(0);
+      }
+    });
+    it('do not spin the hand when something else comes up', () => {
+      // A glad one raises the hand again, which is no spin but takes some turning as well.
+      for (const [next, most] of [['lost', 4], ['glad', 5.5]] as const) {
+        const { robots, stop } = until(2.7), was = new Quaternion(), is = new Quaternion();
+        let angle = 0;
+        hand(robots).getWorldQuaternion(was);
+        robots[next](seat, stop);
+        run(robots, stop, .6, () => { hand(robots).getWorldQuaternion(is); angle += was.angleTo(is); was.copy(is); });
+        expect(angle, next).toBeLessThan(most);
+      }
+    });
+  });
+  it('draw the suction cup in softly when the learner goes on while one is bored', () => {
+    const { seat, length, at } = WAITING.find(w => w.says === '退屈する')!;
+    let out = 0;
+    for (let into = .5; into < length; into += .1) {
+      const robots = new SeatRobots(), stop = 10_000, bones = rig(robots, seat).bones;
+      // How far it is from the palm.
+      const cup = () => { robots.group.updateMatrixWorld(true); return bones['right.cup']!.getWorldPosition(new Vector3()).distanceTo(bones['right.hand']!.getWorldPosition(new Vector3())); }, inside = cup();
+      // What came before does not matter, so it starts right here.
+      robots.players[seat - 1]!.act(at, length, stop - into * 1000);
+      for (let now = stop - into * 1000; now < stop; now += FRAME) robots.update(now);
+      let was = cup(), most = 0;
+      out = Math.max(out, was - inside);
+      robots.players[seat - 1]!.calm(stop);
+      for (let now = stop; now < stop + 2500; now += FRAME) { robots.update(now); const is = cup(); most = Math.max(most, Math.abs(is - was)); was = is; }
+      expect(most, `after ${into.toFixed(1)}`).toBeLessThan(.08);
+      expect(was).toBeCloseTo(inside, 5);
+    }
+    expect(out).toBeGreaterThan(.1);
   });
   it('clap for the learner with happy eyes and the words, also when they were waiting', () => {
     const robots = new SeatRobots(), happy = [0, 0, 0], words = [0, 0, 0];
@@ -248,10 +319,107 @@ describe('the robots by themselves', () => {
     run(robots, 9600, 4);
     for (const i of [0, 1, 2]) expect(face(robots, i)[0].happy + Number(face(robots, i)[2] !== null)).toBe(0);
   });
+  it('lower their lids after riichi and a loss, each in its own way, and open them again', () => {
+    for (const [start, sign] of [['ready', 1], ['lost', -1]] as const) {
+      const robots = new SeatRobots();
+      robots[start](2, 1000);
+      run(robots, 1000, 1.6);
+      expect([0, 1, 2].map(i => face(robots, i)[0].lid > .3 && face(robots, i)[0].slant * sign > .3)).toEqual([false, true, false]);
+      run(robots, 2600, 6);
+      expect([face(robots, 1)[0].lid, face(robots, 1)[0].slant]).toEqual([0, 0]);
+    }
+  });
+  it('startle the others with riichi, but none that leans over the table itself, and come back to rest', () => {
+    const robots = new SeatRobots(), heads = () => { robots.group.updateMatrixWorld(true); return robots.players.map(p => p.robot.rig.bones.body!.position.clone()); }, still = heads();
+    robots.ready(1, 1000);
+    run(robots, 1000, .9);
+    expect(heads().map((h, i) => h.y - still[i]!.y > .2 && h.z < still[i]!.z - .2)).toEqual([false, true, true]);
+    robots.ready(3, 1900);
+    run(robots, 1900, .9);
+    expect(face(robots, 0)[0].slant).toBeGreaterThan(.3);
+    expect(robots.players.map(p => p.free)).toEqual([false, false, false]);
+    run(robots, 2800, 6);
+    heads().forEach((h, i) => expect(h.distanceTo(still[i]!)).toBeLessThan(1e-9));
+  });
+  it('bring the head and the hands back softly when a startled one has to draw', () => {
+    for (let into = .2; into < 4; into += .2) {
+      const robots = new SeatRobots(), stop = 1000 + into * 1000, { from, to } = [...steps(5)].find(s => s.seat === 2 && s.kind === 'draw')!, tile = new Object3D();
+      const places = () => { robots.group.updateMatrixWorld(true); return ['body', 'left.hand', 'right.hand'].map(b => rig(robots, 2).bones[b]!.getWorldPosition(new Vector3())); };
+      robots.ready(1, 1000);
+      run(robots, 1000, into);
+      carry(tile, from, to, LIFT, 0, true);
+      robots.take(2, [tile], [{ position: to.position, quaternion: to.rotation, scale: to.scale }], stop, REACH);
+      let was = places(), most = 0;
+      for (let now = stop; now < stop + REACH + 300; now += FRAME) {
+        robots.update(now);
+        carry(tile, from, to, LIFT, Math.max(0, Math.min(1, (now - stop - REACH) / 300)), true);
+        const is = places();
+        const step = Math.max(...is.map((p, i) => p.distanceTo(was[i]!)));
+        most = Math.max(most, step);
+        if (now < stop + 1.5 * FRAME) expect(step, `at once after ${into.toFixed(1)}`).toBeLessThan(.15);
+        was = is;
+      }
+      // A hand that goes for a tile from rest gets to .41, and has less of a way.
+      expect(most, `after ${into.toFixed(1)}`).toBeLessThan(.5);
+      // The hand keeps hold of the tile, although the head is still on its way.
+      expect(Math.min(...was.slice(1).map(h => Math.hypot(h.x - tile.position.x, h.z - tile.position.z))), `after ${into.toFixed(1)}`).toBeLessThan(.12);
+    }
+  });
   it('lets only the winner be glad', () => {
     const robots = new SeatRobots();
     robots.glad(2, 1000);
     run(robots, 1000, .8);
     expect([0, 1, 2].map(i => face(robots, i)[0].happy > .9)).toEqual([false, true, false]);
+  });
+});
+describe('the rail on the ceiling', () => {
+  const robots = new SeatRobots();
+  robots.group.updateMatrixWorld(true);
+  /** How far a place is from the middle of the rail, seen from above, and how the rail lies there. */
+  const nearest = (p: Vector3) => TRACK.slice(1).map((b, i) => {
+    const a = TRACK[i]!, x = b.x - a.x, z = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * x + (p.z - a.z) * z) / (x * x + z * z)));
+    return { off: Math.hypot(p.x - a.x - x * t, p.z - a.z - z * t), along: new Vector3(x, 0, z).normalize() };
+  }).reduce((a, b) => a.off < b.off ? a : b);
+  it('runs over the carriages of all three, also when they ride, and in their direction', () => {
+    for (const { robot: { group } } of robots.players) for (const ride of [-1.5, 0, 1.5]) {
+      const at = robots.rail.worldToLocal(group.localToWorld(new Vector3(POLE.x + ride, 0, POLE.z))), { off, along } = nearest(at);
+      expect(off).toBeLessThan(1e-6);
+      expect(at.y).toBeCloseTo(0, 6);
+      expect(Math.abs(along.dot(new Vector3(1, 0, 0).transformDirection(group.matrixWorld)))).toBeCloseTo(1, 6);
+    }
+  });
+});
+describe('on the rail, the robots', () => {
+  const rides = (robots: SeatRobots) => robots.players.map((_, i) => rig(robots, i + 1).root.position.x), middle = (robots: SeatRobots, i: number) => rig(robots, i + 1).bones.body!.getWorldPosition(new Vector3());
+  it('go toward their tile, and the neighbor that they come near to goes away from them', () => {
+    let own = 0, given = 0, still = 0;
+    play(2027, (robots, { seat }, tile, u) => {
+      const all = rides(robots);
+      for (const r of all) expect(Math.abs(r)).toBeLessThan(.45);
+      if (!seat || u !== 1) return;
+      const at = robots.players[seat - 1]!.robot.group.worldToLocal(tile.position.clone()).x, ride = all[seat - 1]!;
+      if (Math.abs(ride) < .1) still++; else if (Math.abs(at) > 1) { own++; expect(Math.sign(ride)).toBe(Math.sign(at)); }
+      all.forEach((r, i) => {
+        if (i === seat - 1 || Math.abs(r) < .05 || Math.abs(ride) < .16) return;
+        robots.group.updateMatrixWorld(true);
+        const away = middle(robots, i).distanceTo(middle(robots, seat - 1));
+        robots.players[i]!.robot.rig.root.position.x = 0;
+        robots.group.updateMatrixWorld(true);
+        expect(away).toBeGreaterThan(middle(robots, i).distanceTo(middle(robots, seat - 1)));
+        given++;
+      });
+    });
+    expect([own > 10, given > 3, still > 3], `${own} ${given} ${still}`).toEqual([true, true, true]);
+  });
+  it('come back to their places', () => {
+    const robots = new SeatRobots(), tile = new Object3D(), { from, to } = [...steps(5)].filter(s => s.seat === 2).sort((a, b) => Math.abs(b.from.position.x + b.to.position.x) - Math.abs(a.from.position.x + a.to.position.x))[0]!;
+    carry(tile, from, to, LIFT, .5, true);
+    robots.take(2, [tile], [{ position: to.position, quaternion: to.rotation, scale: to.scale }], 1000, 100);
+    for (let now = 1000; now < 1600; now += FRAME) robots.update(now);
+    expect(rides(robots).filter(r => Math.abs(r) > .05)).toHaveLength(2);
+    robots.release(tile, 1600);
+    for (let now = 1600; now < 3600; now += FRAME) robots.update(now);
+    expect(rides(robots)).toEqual([0, 0, 0]);
+    expect(robots.update(3600)).toEqual({ more: false, changed: false });
   });
 });

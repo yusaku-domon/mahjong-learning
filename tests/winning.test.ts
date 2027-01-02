@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { botCall, botKan, botThrow } from '../src/core/bot';
-import { call, claim, createTiles, discard, draw, isFuriten, kan, newGame, pass, riichiChoices, ron, tsumo, tsumoScore, waitsOf, type Game, type Seat } from '../src/core/game';
+import { call, claim, createTiles, discard, draw, isFuriten, kan, newGame, pass, payers, riichiChoices, ron, tsumo, tsumoScore, waitsOf, type Game, type Result, type Seat } from '../src/core/game';
 import { Practice } from '../src/core/practice';
 import { claimant, k, quietly, READY, table, turn, yaku } from './table';
 
@@ -48,6 +48,20 @@ describe('winning', () => {
     const first = [0, 1, 2].reduce(g => turn(g), table({ 0: READY, 1: '567m234p67s22p678p' }, '9m1z5s'));
     expect(claimant(first)).toBe(0);
     expect(claimant(pass(first))).toBe(1); // after a pass the next one may
+  });
+});
+describe('who pays', () => {
+  const win = (changes: readonly number[], ...winners: Seat[]) => ({ kind: 'win', wins: winners.map(winner => ({ winner })), from: null, changes }) as unknown as Result;
+  it('is who threw the tile, or everybody else when it was drawn', () => {
+    expect(payers(win([0, 3900, -3900, 0], 1))).toEqual([2]);
+    expect(payers(win([-2000, -1000, 4000, -1000], 2))).toEqual([1, 3]);
+    expect(payers(win([-3900, 0, 0, 3900], 3))).toEqual([]);
+    expect(payers(win([0, 2000, -3000, 1000], 1, 3))).toEqual([2]);
+  });
+  it('does not matter when the learner has won, or nobody', () => {
+    expect(payers(win([3900, 0, -3900, 0], 0))).toEqual([]);
+    expect(payers(win([1000, 2000, -3000, 0], 0, 1))).toEqual([]);
+    expect(payers({ kind: 'draw', reason: 'wall', ready: [1], mangan: [], by: null, changes: [-1000, 3000, -1000, -1000] })).toEqual([]);
   });
 });
 describe('furiten', () => {

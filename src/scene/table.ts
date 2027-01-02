@@ -239,6 +239,8 @@ export class TableScene {
     this.robots.take(seat, tiles, to.map(p => ({ position: p.position, quaternion: p.rotation, scale: p.scale })), performance.now(), lasts);
   }
   private get still() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  /** Whether there is a match on the table, and not the home page before it. */
+  set playing(on: boolean) { if (this.room.light(on)) this.paint(); }
   /** The robots wait for the learner, and pass the time. */
   wait(on: boolean) {
     this.robots.wait(on && !this.still, performance.now());
@@ -247,6 +249,8 @@ export class TableScene {
   /** The learner has won: applause from everybody. */
   cheer(times = 4) { if (!this.still) { this.robots.cheer(times, 1.25 / Math.min(1, this.pace), performance.now()); this.keepMoving(); } }
   glad(seat: Seat) { if (!this.still) { this.robots.glad(seat, performance.now()); this.keepMoving(); } }
+  ready(seat: Seat) { if (!this.still) { this.robots.ready(seat, performance.now()); this.keepMoving(); } }
+  lost(seat: Seat) { if (!this.still) { this.robots.lost(seat, performance.now()); this.keepMoving(); } }
   private keepMoving() { if (!this.frame) this.frame = requestAnimationFrame(this.step); }
   private step = (now: number) => {
     this.frame = 0;

@@ -1,5 +1,5 @@
 import './style.css';
-import { CALL_NAMES, displayHand, doraIndicators, doraOf, FACE_COUNT, faceName, faceOf, isFuriten, newGame, nextSlot, offered, waitsOf, wallOwner, withoutYaku, SEAT_NAMES, tileName, tileReading, type Call, type Game, type Lesson, type Seat, type Tile } from './core/game';
+import { CALL_NAMES, displayHand, doraIndicators, doraOf, FACE_COUNT, faceName, faceOf, isFuriten, newGame, nextSlot, offered, payers, waitsOf, wallOwner, withoutYaku, SEAT_NAMES, tileName, tileReading, type Call, type Game, type Lesson, type Seat, type Tile } from './core/game';
 import type { Level } from './core/bot';
 import { handSeed, newMatch, settingOf, settle, type Match, type Options } from './core/match';
 import { Practice, type Advice, type Wait } from './core/practice';
@@ -220,6 +220,7 @@ function render() {
   stage.classList.toggle('at-home', view === 'home');
   // The deal has its own time.
   if (scene) scene.pace = dealing === null ? pace() : 1;
+  if (scene) scene.playing = view === 'table';
   scene?.wait(view === 'table' && dealing === null && !panel && !score.open && !shout && (canAct || !!practice.claim));
   if (view === 'home') { write(panel ? `<div class="veil"></div>${panelPage(panel)}` : `<div class="veil"></div>${homePage(loadSession(), loadRecords(), fresh ? 'fresh' : addable)}`); return; }
   const indicators = doraIndicators(game).map(t => t.kind), best = advice(), auto = practice.autoWin || practice.quiet || practice.autoThrow;
@@ -308,9 +309,12 @@ async function end(token: number) {
   if (done?.over) addRecord(entryOf(done, Date.now()));
   page = 0;
   if (result?.kind === 'win') {
+    const sad = payers(result);
+    for (const seat of sad) scene?.lost(seat);
+    // The result hides the player across, so it comes later when a robot is glad or hangs its head. Two wins take long enough.
     for (const { winner } of result.wins) {
       if (winner === 0) scene?.cheer(); else scene?.glad(winner);
-      await callOut(winner, result.from === null ? 'ツモ' : 'ロン', winner === 0 ? 2600 : 1300);
+      await callOut(winner, result.from === null ? 'ツモ' : 'ロン', winner === 0 ? 2600 : result.wins.length === 1 ? 2000 : 1300);
       if (token !== run) return;
     }
   } else if (result) {
@@ -361,7 +365,10 @@ async function play(token: number) {
       if (token === run && !practice.canAct && !practice.finished) await beat(90);
     } else {
       const thrown = game.players[before.turn]!.river.at(-1)!;
-      await Promise.all([scene?.fly(hands!.get(thrown.id) ?? null, 'river-' + thrown.id, { ...PUT_DOWN, by: before.turn }), glimpse(declared ? 1000 : 400)]);
+      const lands = scene?.fly(hands!.get(thrown.id) ?? null, 'river-' + thrown.id, { ...PUT_DOWN, by: before.turn });
+      // The others are startled by riichi, and have a moment for it before the next one draws.
+      const seen = declared ? lands?.then(() => { if (token === run) { scene?.ready(before.turn); return glimpse(900); } }) : lands;
+      await Promise.all([seen, glimpse(declared ? 1000 : 400)]);
       if (before.turn !== 0 && token === run) await beat(PAUSE);
       if (declared) { shout = null; if (token === run) render(); }
     }

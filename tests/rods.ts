@@ -1,6 +1,6 @@
 import { Box3, Matrix4, Vector3 } from 'three';
 import type { Rig } from '../src/robot/robot';
-import { LINK, type Side } from '../src/robot/shape';
+import type { Side } from '../src/robot/shape';
 
 /** What an arm takes up, as round rods. */
 export type Rod = readonly [a: Vector3, b: Vector3, r: number];
@@ -25,9 +25,9 @@ const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
 /** An arm as rods: both links, the hand, and the fingers. */
 export function rodsOf(rig: Rig, side: Side): Rod[] {
   const at = (bone: string, p = V(0, 0, 0)) => rig.bones[bone]!.localToWorld(p.clone());
-  const s = side + '.', half = LINK / 2;
-  return [[at(s + 'upper', V(0, -half, 0)), at(s + 'upper', V(0, half, 0)), .095], [at(s + 'fore', V(0, -half, 0)), at(s + 'fore', V(0, half, 0)), .095], [at(s + 'elbow'), at(s + 'elbow'), .119],
+  const s = side + '.';
+  return [[at(s + 'upper'), at(s + 'upperRod'), .095], [at(s + 'fore'), at(s + 'foreRod'), .095], [at(s + 'elbow'), at(s + 'elbow'), .142],
     [at(s + 'hand', V(0, .05, 0)), at(s + 'hand', V(0, 0, 0)), .155 * rig.hand], ...[0, 1, 2].flatMap((i): Rod[] => [[at(s + 'joint' + i), at(s + 'pad' + i), .05 * rig.hand], [at(s + 'hand', V(0, -.055, 0)), at(s + 'joint' + i), .04 * rig.hand]])];
 }
 /** The screen, and what is behind it. */
-export const HEAD = [new Box3(V(-2.43, -1.38, -.42), V(2.43, 1.38, .17)), new Box3(V(-1.0, -1.0, -1.32), V(1.0, .66, -.3))];
+export const HEAD = [new Box3(V(-2.43, -1.38, -.42), V(2.43, 1.38, .17)), new Box3(V(-1.23, -1.21, -1.32), V(1.23, .74, -.3))];
