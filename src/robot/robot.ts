@@ -43,12 +43,12 @@ export class Rig {
     const lay = (bone: Bone, a: Vector3, b: Vector3) => { bone.position.copy(a).add(b).multiplyScalar(.5); bone.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); };
     // A tube begins at one joint, and the rod that slides in it at the next one.
     (['upper', 'fore'] as const).forEach((name, i) => { const a = nodes[i]!, b = nodes[i + 1]!; on(name).position.copy(a); on(`${name}Rod`).position.copy(b); for (const bone of [name, `${name}Rod`]) on(bone).quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); });
-    on('elbow').position.copy(nodes[1]!);
     // The hand keeps its direction toward the table, however the head turns.
     const turned = back.multiply(new Quaternion().setFromAxisAngle(Z, -sign * pose.inward)).multiply(new Quaternion().setFromAxisAngle(X, -pose.forward));
     const along = (i: number) => nodes[i + 1]!.clone().sub(nodes[i]!).normalize();
     this.hinge(on('yoke'), on('wrist'), nodes[2]!, along(1), UP.clone().applyQuaternion(turned), X.clone().applyQuaternion(turned));
     this.hinge(on('midYoke'), on('mid'), end, end.clone().sub(start).normalize(), along(0).negate(), Z);
+    this.hinge(on('elbowYoke'), on('elbow'), nodes[1]!, along(0), along(1).negate(), X);
     turned.multiply(new Quaternion().setFromAxisAngle(UP, sign * pose.twist));
     const hand = on('hand'), into = (v: Vector3) => v.multiplyScalar(this.hand).applyQuaternion(turned).add(hand.position);
     hand.quaternion.copy(turned);

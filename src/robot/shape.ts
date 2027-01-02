@@ -29,7 +29,7 @@ export const fingerRoot = ({ x, side }: typeof FINGERS[number]): Vector3 => new 
 
 /** What a hand is made of. */
 export const HAND = ['yoke', 'wrist', 'hand', 'cupRod', 'cup', ...FINGERS.flatMap((_, i) => [`upper${i}`, `lower${i}`, `joint${i}`, `pad${i}`])] as const;
-const ARM = ['slide', 'first', 'rod', 'midYoke', 'mid', 'upper', 'upperRod', 'fore', 'foreRod', 'elbow', ...HAND] as const;
+const ARM = ['slide', 'first', 'rod', 'midYoke', 'mid', 'upper', 'upperRod', 'fore', 'foreRod', 'elbowYoke', 'elbow', ...HAND] as const;
 export type Side = 'right' | 'left';
 export const SIDES: readonly Side[] = ['right', 'left'];
 export const BONES: readonly string[] = ['mount', 'support', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];
@@ -56,7 +56,8 @@ class Kit {
     s.lineTo(a + w, b + h - r); s.quadraticCurveTo(a + w, b + h, a + w - r, b + h);
     s.lineTo(a + r, b + h); s.quadraticCurveTo(a, b + h, a, b + h - r);
     s.lineTo(a, b + r); s.quadraticCurveTo(a, b, a + r, b);
-    const g = new ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSegments: 2, steps: 1, bevelSize: Math.min(.025, r / 3), bevelThickness: Math.min(.025, d / 4), curveSegments: 5 });
+    // Nobody sees how round a tiny corner is.
+    const fine = r > .02, g = new ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSegments: fine ? 2 : 1, steps: 1, bevelSize: Math.min(.025, r / 3), bevelThickness: Math.min(.025, d / 4), curveSegments: fine ? 5 : 2 });
     this.add(paint, g.translate(x, y, z - d / 2), at);
   }
   rod(a: Vector3, b: Vector3, r: number, paint: Paint, round = 16) { this.add(paint, new CylinderGeometry(r, r, a.distanceTo(b), round), along(a, b)); }
@@ -236,6 +237,22 @@ function piston(k: Kit, from: number, end: number, r: number) {
 }
 /** The suction cup in the palm, for what is too flat for fingers: how far below the middle of the hand its lip is, and how far it comes out, past the fingertips. */
 export const CUP = { lip: .18, travel: .49 } as const;
+/**
+ * A joint that bends around a bolt (x). The cheeks turn on the end of one link (y), with their root `from` to `to` below the bolt, and the next link turns on the neck.
+ * `gap` is from the middle to a cheek, and `r` is how round its end is.
+ */
+function fork(on: (bone: typeof ARM[number]) => Kit, yoke: typeof ARM[number], neck: typeof ARM[number], { gap, thick, r, from, to, root }: Readonly<Record<'gap' | 'thick' | 'r' | 'from' | 'to' | 'root', number>>) {
+  const k = on(yoke), out = gap + thick, long = from + .025;
+  k.rod(V(0, -to, 0), V(0, -from, 0), root, 'edge', 20);
+  for (const side of [-1, 1]) {
+    k.rod(V(side * gap, 0, 0), V(side * out, 0, 0), r, 'black', 20);
+    k.rounded(thick, long, r * 1.667, .014, 'black', side * (gap + thick / 2), -.005 - long / 2, 0);
+    k.bolt(V(side * out, 0, 0), V(side, 0, 0), r * .407);
+  }
+  on(neck).rod(V(.004 - gap, 0, 0), V(gap - .004, 0, 0), r * .852, 'edge', 20);
+  k.rod(V(0, -.18, 0), V(0, 0, 0), gap * .568, 'steel', 20);
+  k.rod(V(0, -.19, 0), V(0, -.15, 0), gap - .004, 'edge', 20);
+}
 /** How thick the tubes are, from the shoulder to the hand. */
 const THICK = { first: .09, upper: .081, fore: .071 } as const;
 function arm(k: Kit, side: Side) {
@@ -254,24 +271,16 @@ function arm(k: Kit, side: Side) {
   tube(on('first'), .15, TUBE, THICK.first);
   k.ball(.20625, 'steel');
   piston(on('rod'), -ROD, -.07, THICK.first);
-  // The joint between shoulder and elbow is made like the wrist: cheeks that turn on the rod, a bolt, and a neck that the next link turns on.
-  on('midYoke').rod(V(0, -.25, 0), V(0, -.165, 0), .112, 'edge', 20);
-  for (const side of [-1, 1]) {
-    k.rod(V(side * .088, 0, 0), V(side * .13, 0, 0), .108, 'black', 20);
-    k.rounded(.042, .19, .18, .014, 'black', side * .109, -.10, 0);
-    k.bolt(V(side * .13, 0, 0), V(side, 0, 0), .044);
-  }
-  on('mid').rod(V(-.084, 0, 0), V(.084, 0, 0), .092, 'edge', 20);
-  k.rod(V(0, -.18, 0), V(0, 0, 0), .05, 'steel', 20);
-  k.rod(V(0, -.19, 0), V(0, -.15, 0), .084, 'edge', 20);
+  // The joint between shoulder and elbow is made like the wrist.
+  fork(on, 'midYoke', 'mid', { gap: .088, thick: .042, r: .108, from: .165, to: .25, root: .112 });
   // The other two links are made the same way, a little thinner toward the hand.
   for (const name of ['upper', 'fore'] as const) {
-    const from = name === 'upper' ? .17 : .09;
-    tube(on(name), from, LINK.min - .25, THICK[name]);
+    tube(on(name), .17, LINK.min - (name === 'upper' ? .35 : .25), THICK[name]);
     // Even in the shortest link the rod ends before the tube gets too thin for it.
-    piston(on(`${name}Rod`), from + .08 - LINK.min, name === 'fore' ? -.03 : 0, THICK[name]);
+    piston(on(`${name}Rod`), .25 - LINK.min, name === 'fore' ? -.03 : -.19, THICK[name]);
   }
-  on('elbow').ball(.11875, 'black');
+  // The elbow folds the most, so its cheeks are longer: both links fit side by side.
+  fork(on, 'elbowYoke', 'elbow', { gap: .075, thick: .036, r: .095, from: .24, to: .31, root: .098 });
   // The wrist bends around a bolt (x) between two cheeks. They turn on the end of the arm (y), and the hand turns on the neck below the bolt.
   on('yoke').rod(V(0, -.20, 0), V(0, -.125, 0), .1, 'edge', 28);
   for (const side of [-1, 1]) {
