@@ -31,11 +31,13 @@ describe('the shape of a robot', () => {
   });
 });
 describe('an arm', () => {
-  it('keeps the length of its links wherever the wrist is', () => {
+  it('has links of one length, which the tubes allow, wherever the wrist is', () => {
     for (let x = -.5; x < 3.2; x += .37) for (let y = -2; y < 1.5; y += .41) for (let z = -.5; z < 5; z += .43) {
-      const { elbow, wrist } = bend(V(x, y, z), 2.7);
-      expect(elbow.distanceTo(OUTSIDE)).toBeCloseTo(LINK, 6);
-      expect(elbow.distanceTo(wrist)).toBeCloseTo(LINK, 6);
+      const { elbow, wrist, length } = bend(V(x, y, z), 2.7);
+      expect(elbow.distanceTo(OUTSIDE)).toBeCloseTo(length, 6);
+      expect(elbow.distanceTo(wrist)).toBeCloseTo(length, 6);
+      expect(length).toBeGreaterThan(LINK.min - .02);
+      expect(length).toBeLessThan(LINK.max);
     }
   });
   it('tells when a place is out of reach, and goes as near as it can', () => {

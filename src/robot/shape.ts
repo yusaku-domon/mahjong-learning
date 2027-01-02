@@ -6,7 +6,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * how it is put together differs. Every part belongs to one bone, and lies in the space of that bone.
  * The middle of the screen is at x = 0, and the robot looks along +z.
  */
-export const PAD = .05, LINK = 2.9, FINGER = { upper: .34, lower: .29 } as const;
+/** How short and how long the two links between shoulder and hand get. */
+export const LINK = { min: 2.1, max: 3 } as const;
+export const PAD = .05, FINGER = { upper: .34, lower: .29 } as const;
 /** The hinge at the top of the lower support, where the support ends, and that end as the body sees it. */
 const ASIDE = .176, LOW = -1.35;
 export const ANCHOR = new Vector3(-.88 + ASIDE, 2.15 + LOW, -1.65), SUPPORT = new Vector3(.704, -1.704, -.16), BACK = new Vector3(0, .02, -1.85);
@@ -27,7 +29,7 @@ export const fingerRoot = ({ x, side }: typeof FINGERS[number]): Vector3 => new 
 
 /** What a hand is made of. */
 export const HAND = ['hand', ...FINGERS.flatMap((_, i) => [`upper${i}`, `lower${i}`, `joint${i}`, `pad${i}`])] as const;
-const ARM = ['slide', 'first', 'rod', 'upper', 'fore', 'elbow', 'wrist', ...HAND] as const;
+const ARM = ['slide', 'first', 'rod', 'upper', 'upperRod', 'fore', 'foreRod', 'elbow', 'wrist', ...HAND] as const;
 export type Side = 'right' | 'left';
 export const SIDES: readonly Side[] = ['right', 'left'];
 export const BONES: readonly string[] = ['mount', 'support', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];
@@ -251,10 +253,10 @@ function arm(k: Kit, side: Side) {
   k.ball(.20625, 'steel');
   piston(on('rod'), -ROD, 0, THICK.first);
   k.ball(.125, 'black');
-  // The other two links look the same, a little thinner toward the hand. Their length stays.
-  for (const [name, out] of [['upper', .64], ['fore', .67]] as const) {
-    tube(on(name), -LINK / 2 + .09, LINK * (out - .5), THICK[name]);
-    piston(k, LINK * (out - .5) - .2, LINK / 2, THICK[name]);
+  // The other two links are made the same way, a little thinner toward the hand.
+  for (const name of ['upper', 'fore'] as const) {
+    tube(on(name), .09, LINK.min - .25, THICK[name]);
+    piston(on(`${name}Rod`), .15 - LINK.min, 0, THICK[name]);
   }
   on('elbow').ball(.11875, 'black');
   on('wrist').ball(.10625, 'black');

@@ -41,7 +41,8 @@ export class Rig {
     for (const name of ['first', 'rod']) on(name).quaternion.setFromUnitVectors(UP, end.clone().sub(start).normalize());
     const nodes = [outsideAt(pose.slide), elbow, wrist].map(over);
     const lay = (bone: Bone, a: Vector3, b: Vector3) => { bone.position.copy(a).add(b).multiplyScalar(.5); bone.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); };
-    lay(on('upper'), nodes[0]!, nodes[1]!); lay(on('fore'), nodes[1]!, nodes[2]!);
+    // A tube begins at one joint, and the rod that slides in it at the next one.
+    (['upper', 'fore'] as const).forEach((name, i) => { const a = nodes[i]!, b = nodes[i + 1]!; on(name).position.copy(a); on(`${name}Rod`).position.copy(b); for (const bone of [name, `${name}Rod`]) on(bone).quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); });
     on('elbow').position.copy(nodes[1]!); on('wrist').position.copy(nodes[2]!);
     // The hand keeps its direction toward the table, however the head turns.
     const turned = back.multiply(new Quaternion().setFromAxisAngle(Z, -sign * pose.inward)).multiply(new Quaternion().setFromAxisAngle(X, -pose.forward));
