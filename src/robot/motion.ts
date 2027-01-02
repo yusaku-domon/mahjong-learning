@@ -35,11 +35,14 @@ export const ease = (v: number) => { const x = clamp(v); return x * x * x * (x *
 const mix = (a: number, b: number, s: number) => a + (b - a) * s;
 const pulse = (t: number, from: number, to: number) => t <= from || t >= to ? 0 : Math.sin(Math.PI * (t - from) / (to - from)) ** 2;
 
-const REST: ArmPose = { wrist: V(2.976, 0, 0), out: 2.8, inward: 0, forward: 0, twist: 0, open: .3, flat: 0, cup: 0, slide: 0 };
+/** What an arm that does something has in common with the others. */
+const ARM: ArmPose = { wrist: V(2.976, 0, 0), out: 2.8, inward: 0, forward: 0, twist: 0, open: .3, flat: 0, cup: 0, slide: 0 };
+/** At rest the shoulders are a little down and the hands a little in front, the left one slightly lower. */
+const REST: Pose['arms'] = { right: { ...ARM, wrist: V(2.85, -.5, .7), out: 2.7, slide: .3 }, left: { ...ARM, wrist: V(2.88, -.64, .8), out: 2.7, slide: .3 } };
 const CALM: Eyes = { happy: 0, gaze: 0, y: 0 };
 /** The eyes go where the head goes. */
 const withEyes = (pitch: number, yaw: number): Eyes => ({ happy: 0, gaze: yaw * 150, y: pitch * 120 });
-export const rest: Pose = { pitch: 0, yaw: 0, swing: 0, arms: { right: REST, left: REST }, eyes: CALM };
+export const rest: Pose = { pitch: 0, yaw: 0, swing: 0, arms: REST, eyes: CALM };
 const both = (of: (side: Side) => ArmPose): Pose['arms'] => ({ right: of('right'), left: of('left') });
 
 /** From one pose of an arm to another: the wrist on a curve through `via`, and the rest along with it. */
@@ -70,13 +73,13 @@ export type Room = Readonly<{ hand: number; clap: Readonly<{ y: number; out: num
 export function gestures({ hand, clap: { y: high, out, via } }: Room) {
   /** The hands stand up in front of the screen, below the eyes, and meet in the middle. */
   const clapPose = (x: number): ArmPose => ({ wrist: V(x, high, 1.62), out, inward: 0, forward: 2.85, twist: 0, open: 0, flat: 1, cup: 0, slide: 0 });
-  const raising = between(REST, clapPose(TOUCH + APART), via);
+  const raising = { right: between(REST.right, clapPose(TOUCH + APART), via), left: between(REST.left, clapPose(TOUCH + APART), via) };
   function clap(t: number, times = 8): Pose {
     const end = clapLength(times), up = ease(t / RAISE) * (1 - ease((t - end + RAISE) / RAISE)), beat = (t - RAISE) / CLAP;
     const closed = beat > 0 && beat < times ? (1 - Math.cos(2 * Math.PI * beat)) / 2 : 0;
     // Smaller hands come closer before they meet, but not so close that the arms touch.
-    const arm = up < 1 ? raising(up) : clapPose(TOUCH + APART - (TOUCH - Math.max(.105, TOUCH * hand) + APART) * closed), pitch = -.03 * up + .018 * closed;
-    return { ...rest, pitch, arms: both(() => arm), eyes: { happy: clamp(up * 1.3), gaze: 0, y: -4 * up } };
+    const arm = (side: Side) => up < 1 ? raising[side](up) : clapPose(TOUCH + APART - (TOUCH - Math.max(.105, TOUCH * hand) + APART) * closed), pitch = -.03 * up + .018 * closed;
+    return { ...rest, pitch, arms: both(arm), eyes: { happy: clamp(up * 1.3), gaze: 0, y: -4 * up } };
   }
   return { clap };
 }
@@ -104,11 +107,11 @@ export function turn(t: number, length: number, side: Side, places: Places): Tur
   while (step < STEPS.length - 1 && left >= STEPS[step]![1]) left -= STEPS[step++]![1];
   const [name, share, says] = STEPS[step]!, s = left / share, grip = (at: Vector3) => at.clone().add(V(0, HOLD, 0));
   const wall = grip(places.wall), drawn = grip(places.drawn), chosen = grip(places.chosen), river = grip(places.river);
-  const arm = (wrist: Vector3, open: number): ArmPose => ({ ...REST, wrist, open, slide: workSlide(wrist, REST.out) });
-  const reach = between(REST, arm(wall, 1), [V(3, .55, 1.5), wall.clone().add(V(.5, .8, -.2))]), back = between(arm(river, 1), REST, [river.clone().add(V(.5, .8, -.2)), V(3, .55, 1.5)]);
+  const arm = (wrist: Vector3, open: number): ArmPose => ({ ...ARM, wrist, open, slide: workSlide(wrist, ARM.out) }), still = REST[side];
+  const reach = between(still, arm(wall, 1), [V(3, .55, 1.5), wall.clone().add(V(.5, .8, -.2))]), back = between(arm(river, 1), still, [river.clone().add(V(.5, .8, -.2)), V(3, .55, 1.5)]);
   const moves: Record<typeof name, () => ArmPose> = {
-    nods: () => REST, reach: () => reach(ease(s)), take: () => arm(wall, 1 - ease(s)), bring: () => arm(carry(wall, drawn, s, .75), 0), leave: () => arm(drawn, ease(s)),
-    think: () => arm(carry(drawn, chosen, ease(s), .7), 1), pinch: () => arm(chosen, 1 - ease(s)), throw: () => arm(carry(chosen, river, s, .75), 0), drop: () => arm(river, ease(s)), back: () => back(ease(s)), ends: () => REST,
+    nods: () => still, reach: () => reach(ease(s)), take: () => arm(wall, 1 - ease(s)), bring: () => arm(carry(wall, drawn, s, .75), 0), leave: () => arm(drawn, ease(s)),
+    think: () => arm(carry(drawn, chosen, ease(s), .7), 1), pinch: () => arm(chosen, 1 - ease(s)), throw: () => arm(carry(chosen, river, s, .75), 0), drop: () => arm(river, ease(s)), back: () => back(ease(s)), ends: () => still,
   };
   const at = (find: typeof name) => STEPS.findIndex(([n]) => n === find);
   const lean = step < at('reach') ? 0 : step === at('reach') ? ease(s) : step < at('back') ? 1 : step === at('back') ? 1 - ease(s) : 0;
@@ -116,7 +119,7 @@ export function turn(t: number, length: number, side: Side, places: Places): Tur
   // The edge on the side of the arm comes forward.
   const yaw = (side === 'right' ? -1 : 1) * .07 * lean + .08 * look;
   return {
-    pose: { pitch, yaw, swing: -.052 * lean, arms: both(one => one === side ? moves[name]() : REST), eyes: withEyes(pitch + .04 * lean, yaw) },
+    pose: { pitch, yaw, swing: -.052 * lean, arms: both(one => one === side ? moves[name]() : REST[one]), eyes: withEyes(pitch + .04 * lean, yaw) },
     held: name === 'bring' ? 'drawn' : name === 'throw' ? 'thrown' : null, drawn: step >= at('leave'), thrown: step >= at('drop'), says,
   };
 }
@@ -136,8 +139,8 @@ export function over(from: ArmPose, to: ArmPose, s: number, takes: boolean): Arm
 /** Both shoulders go down their rail and up again. */
 export const SLIDE = 3.4;
 export function slide(t: number): Pose {
-  const arm = { ...REST, slide: ease(t / 1.3) * (1 - ease((t - SLIDE + 1.3) / 1.3)) };
-  return { ...rest, arms: both(() => arm) };
+  const low = ease(t / 1.3) * (1 - ease((t - SLIDE + 1.3) / 1.3));
+  return { ...rest, arms: both(side => ({ ...REST[side], slide: mix(REST[side].slide, 1, low) })) };
 }
 /** Rides along the rail on the ceiling to both sides, looks where it goes, and lags behind a little. */
 export const RIDE = 7.4;
@@ -149,8 +152,8 @@ export function ride(t: number): Pose {
 export const WRIST = 5.6;
 export function wrist(t: number): Pose {
   const up = ease(t / 1.2) * (1 - ease((t - WRIST + 1.2) / 1.2)), turned = Math.PI * (ease((t - 1.1) / .9) - ease((t - 2.1) / .9)), bent = 1.3 * (ease((t - 3) / .7) - ease((t - 3.8) / .7));
-  const arm = over(REST, { ...REST, wrist: V(1.7, -.9, 2.1) }, up, false);
-  return { ...rest, arms: { right: { ...arm, twist: turned, forward: bent }, left: REST }, eyes: { ...CALM, gaze: 16 * up, y: 8 * up } };
+  const arm = over(REST.right, { ...ARM, wrist: V(1.7, -.9, 2.1) }, up, false);
+  return { ...rest, arms: { right: { ...arm, twist: turned, forward: bent }, left: REST.left }, eyes: { ...CALM, gaze: 16 * up, y: 8 * up } };
 }
 /** From nothing to all of it and back, for a motion of a length: `rise` and `fall` are how long that takes. */
 const held = (t: number, length: number, rise: number, fall: number) => ease(t / rise) * (1 - ease((t - length + fall) / fall));
@@ -160,9 +163,9 @@ export function ponder(t: number, side: Side = 'right', aside = 0): Pose {
   const sign = side === 'right' ? 1 : -1;
   const up = held(t, PONDER, 1.1, 1.1), thinks = ease((t - .3) / .6) * (1 - ease((t - 3.2) / .25)), knows = pulse(t, 3.25, 3.95);
   const turned = 2 * Math.PI * held(t - 1, PONDER - 2, 1.3, 1.3), wanders = Math.sin((t - .6) * 1.7);
-  const arm = over(REST, { ...REST, wrist: V(2.85, .25, 1.25), forward: 2.5, open: .55 }, up, false);
+  const arm = over(REST[side], { ...ARM, wrist: V(2.85, .25, 1.25), forward: 2.5, open: .55 }, up, false);
   return {
-    ...rest, pitch: -.03 * thinks + .05 * knows, yaw: .03 * sign * thinks, roll: -.075 * sign * thinks, arms: both(one => one === side ? { ...arm, twist: turned } : REST),
+    ...rest, pitch: -.03 * thinks + .05 * knows, yaw: .03 * sign * thinks, roll: -.075 * sign * thinks, arms: both(one => one === side ? { ...arm, twist: turned } : REST[one]),
     eyes: { ...CALM, gaze: 24 * sign * thinks * wanders, y: -20 * thinks + 8 * knows, lid: .34 * thinks, aside: aside * sign, dots: thinks * (1 + ((t - .6) * 1.6 % 3 + 3) % 3) },
   };
 }
@@ -170,23 +173,23 @@ export function ponder(t: number, side: Side = 'right', aside = 0): Pose {
 export const READY = 3.2;
 export function ready(t: number): Pose {
   const low = held(t, READY, .8, .8), leans = ease((t - .15) / .4) * (1 - ease((t - READY + .9) / .8)) + .35 * pulse(t, .35, .85);
-  const arm = over(REST, { ...REST, wrist: V(2.6, -1, 1.15), out: 2.6, forward: .55, inward: .2, open: 0, slide: 1 }, low, false);
-  return { ...rest, pitch: .085 * leans, arms: both(() => ({ ...arm, slide: low })), eyes: { ...CALM, y: 10 * leans, lid: .36 * low, slant: .5 * low } };
+  const arm = (side: Side) => over(REST[side], { ...ARM, wrist: V(2.6, -1, 1.15), out: 2.6, forward: .55, inward: .2, open: 0, slide: 1 }, low, false);
+  return { ...rest, pitch: .085 * leans, arms: both(side => ({ ...arm(side), slide: mix(REST[side].slide, 1, low) })), eyes: { ...CALM, y: 10 * leans, lid: .36 * low, slant: .5 * low } };
 }
 /** Has lost: the arms hang down, the head sinks and sways, and sighs once. */
 export const LOST = 5;
 export function lost(t: number): Pose {
   const down = held(t, LOST, 1.1, 1.1), sighs = pulse(t, 1.9, 3.3), sways = Math.sin((t - .5) * 2.4) * down;
-  const arm = over(REST, { ...REST, wrist: V(2.9, -1.2, .35), open: .9 }, down, false);
-  return { ...rest, pitch: .1 * down + .03 * sighs, roll: .035 * down + .012 * sways, swing: .012 * sways, arms: both(() => ({ ...arm, slide: down })), eyes: { ...CALM, y: 26 * down + 6 * sighs, lid: .42 * down + .1 * sighs, slant: -.55 * down } };
+  const arm = (side: Side) => over(REST[side], { ...ARM, wrist: V(2.9, -1.2, .35), open: .9 }, down, false);
+  return { ...rest, pitch: .1 * down + .03 * sighs, roll: .035 * down + .012 * sways, swing: .012 * sways, arms: both(side => ({ ...arm(side), slide: mix(REST[side].slide, 1, down) })), eyes: { ...CALM, y: 26 * down + 6 * sighs, lid: .42 * down + .1 * sighs, slant: -.55 * down } };
 }
 /** Is bored: lets the suction cup of a hand pop out and in, watches it, and likes it in the end. */
 export const BORED = 5.6;
 export function bored(t: number, side: Side = 'right'): Pose {
   const sign = side === 'right' ? 1 : -1;
   const up = held(t, BORED, 1.1, 1.1), pop = (from: number) => ease((t - from) / .16) * (1 - ease((t - from - .38) / .22)), pops = pop(1.3) + pop(2.1) + pop(2.9) + pop(3.35);
-  const arm = over(REST, { ...REST, wrist: V(2.75, -.75, 1.9), inward: .1, open: 1 }, up, false), likes = ease((t - 3.3) / .2) * (1 - ease((t - 4.5) / .4));
-  return { ...rest, yaw: .05 * sign * up, roll: .05 * sign * up, pitch: .02 * up + .012 * pops, arms: both(one => one === side ? { ...arm, cup: pops } : REST), eyes: { happy: likes, gaze: 34 * sign * up, y: 20 * up + 5 * pops, lid: .4 * up * (1 - likes) } };
+  const arm = over(REST[side], { ...ARM, wrist: V(2.75, -.75, 1.9), inward: .1, open: 1 }, up, false), likes = ease((t - 3.3) / .2) * (1 - ease((t - 4.5) / .4));
+  return { ...rest, yaw: .05 * sign * up, roll: .05 * sign * up, pitch: .02 * up + .012 * pops, arms: both(one => one === side ? { ...arm, cup: pops } : REST[one]), eyes: { happy: likes, gaze: 34 * sign * up, y: 20 * up + 5 * pops, lid: .4 * up * (1 - likes) } };
 }
 /** Joy over a hand that was won. */
 export const GLAD = 1.7;

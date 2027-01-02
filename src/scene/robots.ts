@@ -70,8 +70,8 @@ class Player {
     group.updateMatrixWorld(true);
     this.into = group.matrixWorld.clone().invert();
     this.turned = group.quaternion.clone().invert();
-    const arm = (): Arm => ({ from: rest.arms.right, began: 0, lasts: 0, load: null, shown: rest.arms.right });
-    this.arms = { right: arm(), left: arm() };
+    const arm = (side: Side): Arm => ({ from: rest.arms[side], began: 0, lasts: 0, load: null, shown: rest.arms[side] });
+    this.arms = { right: arm('right'), left: arm('left') };
     this.show(0);
   }
   /** Where the hand has to be for a tile, as the arm of a side sees it. */
