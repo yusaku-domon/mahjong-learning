@@ -27,7 +27,7 @@ export const fingerRoot = ({ x, side }: typeof FINGERS[number]): Vector3 => new 
 
 /** What a hand is made of. */
 export const HAND = ['hand', ...FINGERS.flatMap((_, i) => [`upper${i}`, `lower${i}`, `joint${i}`, `pad${i}`])] as const;
-const ARM = ['slide', 'first', 'rod', 'upper', 'fore', 'elbow', 'wrist', 'wire1', 'wire2', ...HAND] as const;
+const ARM = ['slide', 'first', 'rod', 'upper', 'fore', 'elbow', 'wrist', ...HAND] as const;
 export type Side = 'right' | 'left';
 export const SIDES: readonly Side[] = ['right', 'left'];
 export const BONES: readonly string[] = ['mount', 'support', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];
@@ -221,12 +221,19 @@ function support(k: Kit) {
   for (const p of [start, finish]) k.ball(.052, 'black', V(...p), 16);
   k.frame.identity();
 }
-/** A link of an arm, upright around its middle, a little thicker toward the middle. */
-function link(length: number): BufferGeometry {
-  const h = length / 2;
-  const profile = [[0, -h + .07], [.037, -h + .074], [.050, -h + .12], [.065, -h + .20], [.075, -h + .29], [.075, -h + .32], [.067, -h + .34], [.073, -h + .36], [.069, h - .34], [.061, h - .23], [.048, h - .14], [.035, h - .075], [0, h - .07]] as const;
-  return new LatheGeometry(profile.map(([r, y]) => new Vector2(r * 1.25, y)), 20);
+/** The tube of a link, upright: it begins at `from` beside a ball, and ends at `to`, where the rod comes out. */
+function tube(k: Kit, from: number, to: number, r: number) {
+  const profile = [[0, 0], [.53, 0], [.69, .07], [1, .17]] as const;
+  k.add('black', new LatheGeometry([...profile.map(([w, y]) => new Vector2(r * w, from + y)), new Vector2(r, to - .10)], 24));
+  for (const [a, b] of [[from + .19, from + .23], [to - .12, to]] as const) k.rod(V(0, a, 0), V(0, b, 0), r * 1.155, 'edge', 24);
 }
+/** The rod that comes out of a tube, and the cap that holds it on the ball at `end`. */
+function piston(k: Kit, from: number, end: number, r: number) {
+  k.rod(V(0, from, 0), V(0, end - .08, 0), r * .645, 'steel', 20);
+  k.rod(V(0, end - .2, 0), V(0, end - .08, 0), r * .867, 'black', 20);
+}
+/** How thick the tubes are, from the shoulder to the hand. */
+const THICK = { first: .09, upper: .081, fore: .071 } as const;
 function arm(k: Kit, side: Side) {
   const on = (bone: typeof ARM[number]) => { k.bone = `${side}.${bone}`; return k; };
   // The carriage on the rail, seen from the middle of the rail with +x outward, and the socket on it.
@@ -240,18 +247,17 @@ function arm(k: Kit, side: Side) {
   k.add('black', new SphereGeometry(.2475, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), at(new Quaternion().setFromUnitVectors(UP, V(-1, 0, 0))));
   k.add('edge', new TorusGeometry(.2385, .0135, 8, 32), at(new Quaternion().setFromAxisAngle(UP, Math.PI / 2)));
   // The first link, upright: the tube begins at the shoulder, and the rod at the other end.
-  const tube = [[0, .15], [.048, .15], [.062, .22], [.09, .32], [.09, TUBE - .10]] as const;
-  on('first').add('black', new LatheGeometry(tube.map(([r, y]) => new Vector2(r, y)), 24));
+  tube(on('first'), .15, TUBE, THICK.first);
   k.ball(.20625, 'steel');
-  for (const [from, to] of [[.34, .38], [TUBE - .12, TUBE]] as const) k.rod(V(0, from, 0), V(0, to, 0), .104, 'edge', 24);
-  on('rod').rod(V(0, -ROD, 0), V(0, -.08, 0), .058, 'steel', 20);
-  k.rod(V(0, -.2, 0), V(0, -.08, 0), .078, 'black', 20);
+  piston(on('rod'), -ROD, 0, THICK.first);
   k.ball(.125, 'black');
-  on('upper').add('black', link(LINK));
-  on('fore').add('black', link(LINK));
+  // The other two links look the same, a little thinner toward the hand. Their length stays.
+  for (const [name, out] of [['upper', .64], ['fore', .67]] as const) {
+    tube(on(name), -LINK / 2 + .09, LINK * (out - .5), THICK[name]);
+    piston(k, LINK * (out - .5) - .2, LINK / 2, THICK[name]);
+  }
   on('elbow').ball(.11875, 'black');
   on('wrist').ball(.10625, 'black');
-  for (const wire of ['wire1', 'wire2'] as const) on(wire).rod(V(0, -LINK / 2, 0), V(0, LINK / 2, 0), .012, 'rubber', 6);
   const palm = [[0, -.10], [.13, -.10], [.155, -.07], [.155, -.025], [.135, .045], [.105, .11], [.085, .18], [.075, .24], [0, .25]] as const;
   on('hand').add('black', new LatheGeometry(palm.map(([r, y]) => new Vector2(r, y)), 24));
   FINGERS.forEach((f, i) => {

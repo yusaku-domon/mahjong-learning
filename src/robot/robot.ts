@@ -4,7 +4,7 @@ import { rest, type ArmPose, type Pose } from './motion';
 import type { Screen } from './screen';
 import { ANCHOR, BACK, BONES, FINGERS, HAND, joined, outsideAt, PAINTS, partsOf, shoulderAt, SIDES, slideAngle, SUPPORT, type Side } from './shape';
 
-const UP = new Vector3(0, 1, 0), LOWER = new Vector3(0, -.08, -.04), X = new Vector3(1, 0, 0), Z = new Vector3(0, 0, 1);
+const UP = new Vector3(0, 1, 0), X = new Vector3(1, 0, 0), Z = new Vector3(0, 0, 1);
 
 /** The bones of one robot. Each robot has its own, so that no pose can reach another seat. */
 export class Rig {
@@ -42,7 +42,6 @@ export class Rig {
     const nodes = [outsideAt(pose.slide), elbow, wrist].map(over);
     const lay = (bone: Bone, a: Vector3, b: Vector3) => { bone.position.copy(a).add(b).multiplyScalar(.5); bone.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); };
     lay(on('upper'), nodes[0]!, nodes[1]!); lay(on('fore'), nodes[1]!, nodes[2]!);
-    lay(on('wire1'), nodes[0]!.clone().add(LOWER), nodes[1]!.clone().add(LOWER)); lay(on('wire2'), nodes[1]!.clone().add(LOWER), nodes[2]!.clone().add(LOWER));
     on('elbow').position.copy(nodes[1]!); on('wrist').position.copy(nodes[2]!);
     // The hand keeps its direction toward the table, however the head turns.
     const turned = back.multiply(new Quaternion().setFromAxisAngle(Z, -sign * pose.inward)).multiply(new Quaternion().setFromAxisAngle(X, -pose.forward));
