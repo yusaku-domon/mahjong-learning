@@ -115,13 +115,12 @@ function head(k: Kit) {
     k.rounded(.07, a.distanceTo(b), .19, .034, 'black', 0, 0, 0, along(a, b));
     k.rod(V(x - .017, .02, -1.46), V(x + .017, .02, -1.46), .065, 'edge');
   }
-  k.rod(V(-.2, .02, -1.85), V(.2, .02, -1.85), .098, 'black');
-  for (const side of [-1, 1]) k.rod(V(side * .15, .02, -1.85), V(side * .235, .02, -1.85), .13, 'black', 24);
+  k.rod(V(-.235, .02, -1.85), V(.235, .02, -1.85), .13, 'black', 24);
   for (const side of [-1, 1]) {
     k.rod(V(side * .23, .02, -1.85), V(side * .252, .02, -1.85), .068, 'steel');
     k.rod(V(side * .252, .02, -1.85), V(side * .257, .02, -1.85), .029, 'dark');
   }
-  k.cable([[-.12, .12, -1.31], [-.30, .14, -1.5], [-.30, .02, -1.9], [-.13, .10, -2.05]], .035);
+  k.cable([[-.12, .12, -1.31], [-.33, .14, -1.5], [-.34, .02, -1.9], [-.13, .10, -2.05]], .035);
   // The first link of each arm does not move against the head.
   for (const side of [1, -1]) {
     const over = (v: Vector3) => V(v.x * side, v.y, v.z), a = over(SHOULDER), b = over(OUTSIDE), lower = V(0, -.08, -.04);
@@ -172,19 +171,23 @@ function mount(k: Kit) {
 /** The slanted arm between the bar and the head. It turns a little around its upper end: two plates on bolts, with a gas spring between them that carries the head. */
 function support(k: Kit) {
   k.bone = 'support';
-  const top = SUPPORT.clone().multiplyScalar(.19), length = top.distanceTo(SUPPORT), h = length / 2;
+  const top = SUPPORT.clone().multiplyScalar(.19), low = SUPPORT.clone().multiplyScalar(.82), length = top.distanceTo(low), h = length / 2;
   // The turning foot under the bar, and the tongue that goes between the plates.
   k.rod(V(0, -.165, 0), V(0, -.215, 0), .165, 'edge', 32);
   k.rounded(.24, .17, .17, .03, 'black', top.x * .6, -.265, 0);
   k.rod(top.clone().add(V(0, 0, -.1)), top.clone().add(V(0, 0, .1)), .115, 'black', 24);
+  // The link between the arm and the fork: it turns in the fork, and its tongue goes between the plates, which stay clear of the fork.
+  k.rod(SUPPORT.clone().add(V(-.1, 0, 0)), SUPPORT.clone().add(V(.1, 0, 0)), .142, 'edge', 28);
+  k.rounded(.14, low.distanceTo(SUPPORT), .17, .02, 'black', 0, 0, 0, along(low, SUPPORT));
+  k.rod(low.clone().add(V(0, 0, -.1)), low.clone().add(V(0, 0, .1)), .115, 'black', 24);
   // From here on, +y is down the arm and -z is its back.
-  k.frame.copy(along(top, SUPPORT));
+  k.frame.copy(along(top, low));
   const into = k.frame.clone().invert(), point = (v: Vector3): Point => { const p = v.applyMatrix4(into); return [p.x, p.y, p.z]; };
   const start = point(V(-.11, 0, -.2)), finish = point(SUPPORT.clone().add(V(-.13, .08, -.2)));
   for (const side of [-1, 1]) {
     k.strap(length, .135, .022, 'black', side * .122);
     k.rounded(.19, length - .42, .014, .05, 'edge', 0, 0, side * .141);
-    k.rounded(.028, length - .8, .006, .012, 'dark', -.035, 0, side * .1515);
+    k.rounded(.028, length - .6, .006, .012, 'dark', -.035, 0, side * .1515);
     for (const y of [-h, h]) { k.rod(V(0, y, side * .1), V(0, y, side * .145), .1, 'edge', 28); k.bolt(V(0, y, side * .145), V(0, 0, side), .05); }
   }
   // One side is closed, and the other shows the spring.
