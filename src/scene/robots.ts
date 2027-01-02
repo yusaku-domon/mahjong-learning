@@ -19,7 +19,7 @@ const HALF = TILE.map(n => n / 2 / ROBOT.scale), BACK = 420;
 /** How high a wrist is that passes over the tiles on the table. */
 const high = (y: number) => (y - ROBOT.y) / ROBOT.scale;
 /** All three clap at once, so the hands rise close to the screen, away from the neighbors. */
-const { cross, clap } = gestures({ hand: ROBOT.hand, right: [high(.76), 2.08], left: [high(.51), 1.8], up: 34, clap: { y: high(.5), out: 2.2, via: [new THREE.Vector3(2.85, .8, .3), new THREE.Vector3(1.1, high(1.55), 2)] } });
+const { cross, clap } = gestures({ hand: ROBOT.hand, right: [high(1), 2.05], left: [high(.7), 1.8], up: 0, clap: { y: high(.75), out: 2.2, via: [new THREE.Vector3(2.85, .8, .3), new THREE.Vector3(1.1, high(1.6), 2)] } });
 const WAITING = waiting(cross);
 const same = (a: ArmPose, b: ArmPose) => a === b || a.wrist.distanceTo(b.wrist) < 1e-5 && (['out', 'inward', 'forward', 'open', 'flat'] as const).every(key => Math.abs(a[key] - b[key]) < 1e-5);
 /** The height that the fingers keep over a place: a wall is two tiles high, also beside its last one. */
@@ -28,7 +28,7 @@ function ledge({ x, z }: THREE.Vector3): number {
   return WALL.top * Math.max(0, Math.min(1, (.3 - off) / .12));
 }
 /** How far a hand keeps from the corners of the table while all are dealt tiles. */
-const ASIDE = 1.3;
+const ASIDE = 1;
 /** The nearest place on the own side of the table, seen from the seat. There no hand gets in the way of a neighbor. */
 function ownSide(at: THREE.Vector3): THREE.Vector3 {
   const x = Math.abs(at.x) * ROBOT.scale, z = ROBOT.z - at.z * ROBOT.scale;
@@ -70,7 +70,7 @@ class Player {
     });
     const middle = all.reduce((sum, { at }) => sum.add(at), new THREE.Vector3()).divideScalar(all.length), deep = Math.max(...all.map(({ at, deep }) => Math.abs(at.z - middle.z) + deep)), top = Math.max(...all.map(({ at, high }) => at.y + high), ...load.map(({ position }) => (ledge(position) - ROBOT.y) / ROBOT.scale));
     // While all are dealt tiles, several at a time, each hand keeps to its side. A tile is held by its upper edge, as the tiles beside it leave no room for fingers.
-    const { x, z } = load.length > 1 ? ownSide(middle) : middle, wanted = new THREE.Vector3(x * (side === 'right' ? 1 : -1), top + HOLD * ROBOT.hand, z), out = Math.max(1.85, Math.min(2.8, wanted.x + 2.55)), nearest = within(wanted, out), away = nearest.distanceTo(wanted);
+    const { x, z } = load.length > 1 ? ownSide(middle) : middle, wanted = new THREE.Vector3(x * (side === 'right' ? 1 : -1), top + HOLD * ROBOT.hand, z), out = Math.max(1.6, Math.min(2.8, wanted.x + 2.55)), nearest = within(wanted, out), away = nearest.distanceTo(wanted);
     // A hand that does not get there stays above what lies on the table.
     const wrist = away ? within(nearest.add(new THREE.Vector3(0, Math.min(.5, away * .7), 0)), out) : nearest;
     // A tile that is too far away comes to the hand, or is tossed the rest of the way.

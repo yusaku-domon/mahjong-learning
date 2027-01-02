@@ -133,10 +133,10 @@ export function turn(t: number, length: number, side: Side, places: Places): Tur
 export function over(from: ArmPose, to: ArmPose, s: number, takes: boolean): ArmPose {
   const way = ease((s - .16) / .68), up = ease(Math.min(s, 1 - s) / .34), far = Math.min(1, from.wrist.distanceTo(to.wrist) / 2.5);
   const all = (key: 'inward' | 'forward' | 'open' | 'flat') => mix(from[key], to[key], way);
-  // It goes forward before it goes in, and in the other order on its way back, as the screen is between the arms.
-  const wrist = from.wrist.clone().lerp(to.wrist, way);
+  // It goes around the edge of the screen: forward before it goes in, and in the other order on its way back.
+  const wrist = from.wrist.clone().lerp(to.wrist, way), beside = clamp(1 - wrist.z / 2);
   wrist.x = mix(from.wrist.x, to.wrist.x, ease((s - (takes ? .28 : .14)) / .58));
-  wrist.add(V(0, .5 + .2 * far, .5 * far).multiplyScalar(up));
+  wrist.add(V(.7 * beside * far, .5 + .2 * far, .5 * far).multiplyScalar(up));
   // The elbow comes in only when the hand is well before the screen, and goes out first.
   const out = mix(from.out, to.out, takes ? ease((s - .4) / .6) : ease(s / .6));
   return { wrist, out, inward: all('inward'), forward: all('forward'), open: all('open') + (takes ? 1.1 * ease(Math.min(s / .4, (1 - s) / .12)) : 0), flat: all('flat') };

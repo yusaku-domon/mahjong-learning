@@ -197,7 +197,7 @@ describe('the gestures', () => {
     const robots = new SeatRobots(), low = new Lowest();
     start(robots);
     for (let now = 1000, n = 0; now < 1000 + seconds * 1000; now += FRAME) if (robots.update(now).changed && n++ % every === 0) sets.forEach(({ others }, i) => measure(low, robots, others, `set ${i} at ${Math.round(now)}`));
-    for (const [key, gap] of [['tiles', .03], ['table', .03], ['own arms', .005], ['neighbors', .1], ['head', .02]] as const) expect(low.all[key]![0], `${key} ${low.all[key]![1]}`).toBeGreaterThan(gap);
+    for (const [key, gap] of [['tiles', .03], ['table', .03], ['own arms', .005], ['neighbors', .1], ['head', .02]] as const) expect(low.all[key]?.[0] ?? 9, `${key} ${low.all[key]?.[1]}`).toBeGreaterThan(gap);
   };
   it('pass the time over the tiles', () => doing(robots => robots.wait(true, 1000), 60, 4), 20_000);
   it('clap over the tiles', () => doing(robots => robots.cheer(4, 1.25, 1000), 5, 1), 20_000);

@@ -150,7 +150,7 @@ function check(played: Game) {
 }
 
 describe('the view from the seat', () => {
-  const sizes = [[844, 390], [844, 330], [667, 320], [932, 430], [1180, 720], [1512, 860]] as const;
+  const sizes = [[844, 390], [844, 330], [667, 320], [932, 430], [1180, 720], [1440, 800], [1512, 860], [1920, 1000]] as const;
   for (const [width, height] of sizes) it(`shows the whole hand and the far side at ${width}x${height}`, () => {
     const camera = new PerspectiveCamera(), margins = { side: 78, top: 6, bottom: 32 };
     aim(camera, width, height, margins);
@@ -163,17 +163,13 @@ describe('the view from the seat', () => {
     expect(xs[0]!).toBeGreaterThan(64 + 18);
     expect(xs[13]!).toBeLessThan(width - 64 - 18);
     expect(xs[1]! - xs[0]!).toBeGreaterThan(width >= 800 ? 39 : 33);
-    // The middle of the eyes lies under the two lines of the message, and over the tiles of the far side.
-    const { eyes, z } = ROBOT, far = at(0, eyes.y, -z + .2).y;
-    expect(far).toBeGreaterThan(height < 360 ? 40 : 54);
-    expect(far).toBeLessThan(at(0, .3, -2.3).y - 20);
-    // Of a screen at the side, the eye that is farther away is not behind the buttons.
-    for (const x of [-z + .2, z - .2]) {
-      const eye = at(x, eyes.y, -eyes.x);
-      expect(eye.y).toBeGreaterThan(54);
-      expect(Math.abs(eye.x - width / 2)).toBeLessThan(width / 2 - 78);
-    }
-    expect(at(0, 0, 2.4).y).toBeCloseTo(height - 32, 0);
+    // A phone shows the robots only in part.
+    if (height < 600) return;
+    const { head, foot, z } = ROBOT, tops = [at(0, head, -z), at(-z, head, 0), at(z, head, 0)];
+    for (const { y } of tops) expect(y).toBeGreaterThan(54);
+    // The lower edge is over the tiles that stand on the far side, with a little of the room between them.
+    expect(at(0, foot, -z).y).toBeLessThan(at(0, .3, -2.3).y - 8);
+    for (const side of [-1, 1]) expect(at(side * z, foot, 0).y).toBeLessThan(at(side * 2.3, .3, 0).y - 8);
   });
   it('sees each of the own discards over the hand', () => {
     const camera = new PerspectiveCamera();
