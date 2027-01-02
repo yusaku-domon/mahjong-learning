@@ -102,9 +102,9 @@ function measure(low: Lowest, robots: SeatRobots, others: ReadonlyMap<string, Po
 }
 describe('the hands of the robots in the game', () => {
   // The edges of the tiles are round, and the tips of the fingers are soft.
-  it.each([[2027, 1, 1], [5, .5, .5], [8, 2, 2]])('touch nothing but the tile they carry (seed %i, pace %f)', (seed, pace, rest) => {
+  it.each([[2027, 1, 1], [5, 1.4, 1], [8, 2, 2], [11, 4, 4]])('touch nothing but the tile they carry (seed %i, pace %f)', (seed, pace, rest) => {
     const low = new Lowest();
-    play(seed, (robots, { kind, seat, others }, _, u, now) => measure(low, robots, others, `${kind} ${seat} at ${u.toFixed(2)}, ${Math.round(now)}`), 4, pace, rest);
+    play(seed, (robots, { kind, seat, others }, _, u, now) => measure(low, robots, others, `${kind} ${seat} at ${u.toFixed(2)}, ${Math.round(now)}`), Math.ceil(4 * pace), pace, rest);
     expect(low.all.tiles![0], low.all.tiles![1]).toBeGreaterThan(-.012);
     for (const key of ['own arms', 'table', 'neighbors', 'head']) expect(low.all[key]![0], `${key} ${low.all[key]![1]}`).toBeGreaterThan(.005);
   }, 20_000);

@@ -2,7 +2,7 @@ import { SEAT_NAMES, type Game } from './core/game';
 import { ranking, type Match, type Options } from './core/match';
 import type { Device } from './offline';
 import { summaryOf, type Entry } from './records';
-import { SPEEDS, type Session, type Settings } from './store';
+import { SPEED, SPEEDS, type Session, type Settings } from './store';
 import { button, change, frame, LENGTHS, LEVELS, points, roundText, tone, windName, type Draw } from './words';
 import { kindsOf, YAKU } from './yaku';
 
@@ -12,6 +12,16 @@ type Choice<T> = readonly [value: T, label: string];
 const choose = <T extends string | boolean | number>(name: string, label: string, now: T, all: readonly Choice<T>[], note = '') =>
   `<div class="choice"><span id="of-${name}">${label}${note && `<small>${note}</small>`}</span><div class="options" role="group" aria-labelledby="of-${name}">${all.map(([value, text]) =>
     `<button data-action="set" data-key="${name}-${value}" data-name="${name}" data-value="${value}" aria-pressed="${value === now}">${text}</button>`).join('')}</div></div>`;
+export const speedText = (speed: number): string => `${speed.toFixed(2).replace(/0$/, '')}倍`;
+/** How far along the slider a speed is. */
+export const speedPlace = (speed: number): string => `${(speed - SPEED.min) / (SPEED.max - SPEED.min) * 100}%`;
+/** Any speed by the slider, or one of the usual ones by its button. */
+function speedChoice(speed: number): string {
+  const step = (by: number, sign: string, name: string) => `<button class="step" data-action="faster" data-key="faster-${by}" data-by="${by}" aria-label="${name}" ${speed === (by < 0 ? SPEED.min : SPEED.max) ? 'disabled' : ''}>${sign}</button>`;
+  return `<div class="choice speed" role="group" aria-labelledby="of-speed"><span><span id="of-speed">ロボットの速さ</span><b>${speedText(speed)}</b><small>3人の番の速さです。</small></span><div>
+    <div class="slide">${step(-1, '−', '遅くする')}<input type="range" data-key="speed" min="${SPEED.min}" max="${SPEED.max}" step="${SPEED.step}" value="${speed}" style="--at: ${speedPlace(speed)}" aria-labelledby="of-speed" aria-valuetext="${speedText(speed)}">${step(1, '+', '速くする')}</div>
+    <div class="speeds">${SPEEDS.map(s => `<button data-action="set" data-key="speed-${s}" data-name="speed" data-value="${s}" aria-label="${speedText(s)}${s === 1 ? '、標準' : ''}" aria-pressed="${s === speed}">${speedText(s).slice(0, -1)}${s === 1 ? '<small>標準</small>' : ''}</button>`).join('')}</div></div></div>`;
+}
 const entry = (panel: string, label: string, note: string) => `<button class="entry" data-action="open" data-key="open-${panel}" data-panel="${panel}"><b>${label}</b><small>${note}</small></button>`;
 
 /** Where a hand that was left can be gone on with. */
@@ -45,7 +55,7 @@ export const replacePanel = (left: Session): string => frame('replace', '途中�
   <div class="row">${button('close', 'やめておく')}${button('replace', '新しく始める', { strong: true })}</div>`, { close: null });
 export function settingsPanel({ readings, tips, deal, speed }: Settings): string {
   return frame('settings', '設定', `
-    ${choose('speed', 'ロボットの速さ', speed, SPEEDS.map(s => [s, `${s}倍`] as const), 'ほかの3人の番の速さです。')}
+    ${speedChoice(speed)}
     ${choose('tips', 'おすすめ', tips, [[true, '出す'], [false, '出さない']], '次の一手の見本を、金色の印で示します。')}
     ${choose('readings', '牌の読み', readings, [[true, '出す'], [false, '出さない']], '手牌の下の読みがなです。')}
     ${choose('deal', '配牌', deal, [[true, '見せる'], [false, '省く']], 'サイコロから配り終わるまでの約8秒。')}`);

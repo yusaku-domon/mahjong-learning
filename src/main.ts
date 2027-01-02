@@ -3,12 +3,12 @@ import { CALL_NAMES, displayHand, doraIndicators, doraOf, FACE_COUNT, faceName, 
 import type { Level } from './core/bot';
 import { handSeed, newMatch, settingOf, settle, type Match, type Options } from './core/match';
 import { Practice, type Advice, type Wait } from './core/practice';
-import { autoPanel, forgetPanel, helpPanel, homePage, installPanel, menuPanel, practicePanel, recordPanel, replacePanel, settingsPanel, setupPanel, yakuPanel } from './panels';
+import { autoPanel, forgetPanel, helpPanel, homePage, installPanel, menuPanel, practicePanel, recordPanel, replacePanel, settingsPanel, setupPanel, speedPlace, speedText, yakuPanel } from './panels';
 import { entryOf } from './records';
 import { backupName, handOver, merge, MOST_BYTES, readBackup, writeBackup } from './backup';
 import { addableOn, keepOffline, switchOver } from './offline';
 import { finalPanel, resultPanel } from './result';
-import { addRecord, clearRecords, loadRecords, loadSession, loadSettings, saveRecords, saveSession, saveSettings, speedOf, type Session, type Settings } from './store';
+import { addRecord, clearRecords, loadRecords, loadSession, loadSettings, saveRecords, saveSession, saveSettings, SPEED, speedOf, type Session, type Settings } from './store';
 import { mountScorePreview, SCORE_PANEL } from './scorePreview';
 import { NEXT, PAUSE } from './scene/flight';
 import { TableScene } from './scene/table';
@@ -204,7 +204,11 @@ function waiting(): string {
   return `<p class="waiting">待ち ${waitList(practice.count(waits))}${isFuriten(practice.game, 0) ? ' <em>フリテン</em>' : ''}${lacking(waits.length, bare)}</p>`;
 }
 /** What lies open stays where it was scrolled to. */
+/** The slider is held. */
+let sliding = false;
 function write(html: string) {
+  // A slider that is drawn anew slips from the finger.
+  if (sliding) return;
   const focused = (document.activeElement as HTMLElement | null)?.dataset.key, was = over.querySelector<HTMLElement>('.panel'), top = was?.scrollTop ?? 0;
   over.innerHTML = html;
   const open = over.querySelector<HTMLElement>('.panel');
@@ -286,6 +290,8 @@ const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 const beat = (ms: number) => pause(ms * pace());
 /** Waits for something to be read or seen. It gets shorter in a fast game, but not longer in a slow one. */
 const glimpse = (ms: number) => pause(ms * Math.min(1, pace()));
+/** Until the robot has put down the tiles that it called. */
+const settled = (ms: number) => pause(Math.max(ms * Math.min(1, pace()), 650 * pace()));
 /** How long the robots take, where all times are given for twice the leisurely speed. */
 const pace = () => 2 / settings.speed;
 /** Shows what a player calls out for a moment. */
@@ -327,7 +333,7 @@ function newSet(before: Game, game: Game): { seat: Seat; text: string } | null {
 }
 /** The tiles go to the table by themselves, while the call is shown. */
 async function showSet({ seat, text }: { seat: Seat; text: string }, token: number) {
-  await callOut(seat, text, 1000, seat === 0 ? glimpse : beat);
+  await callOut(seat, text, 1000, seat === 0 ? glimpse : settled);
   if (token === run) render();
 }
 /** Plays the others, one move after the other, until the learner can choose. */
@@ -528,13 +534,24 @@ function resume({ match: of, hand, autoWin, quiet }: Session) {
 /** Opens a panel from the side of the table, or closes it. */
 function toggle(name: Panel) { score.close(); panels = panels.at(-1) === name ? [] : [name]; render(); }
 function change(next: Partial<Settings>) { settings = { ...settings, ...next }; saveSettings(settings); render(); }
+/** Follows the slider, which stays as it is, with all that shows the speed. */
+function tune(slider: HTMLInputElement) {
+  const speed = speedOf(Number(slider.value)), row = slider.closest('.speed')!;
+  settings = { ...settings, speed };
+  saveSettings(settings);
+  if (scene && dealing === null) scene.pace = pace();
+  slider.style.setProperty('--at', speedPlace(speed));
+  slider.ariaValueText = row.querySelector('b')!.textContent = speedText(speed);
+  for (const b of row.querySelectorAll<HTMLElement>('[data-value]')) b.ariaPressed = String(Number(b.dataset.value) === speed);
+  for (const b of row.querySelectorAll<HTMLButtonElement>('[data-by]')) b.disabled = speed === (Number(b.dataset.by) < 0 ? SPEED.min : SPEED.max);
+}
 /** What a setting is given by the button that was pressed. */
 function choice(name: string, value: string) {
   const { options } = settings, yes = value === 'true';
   if (name === 'length') change({ options: { ...options, length: value as Options['length'] } });
   else if (name === 'level') change({ options: { ...options, level: value as Level } });
   else if (name === 'red' || name === 'doubleRon') change({ options: { ...options, rules: { ...options.rules, [name]: yes } } });
-  else if (name === 'speed') change({ speed: speedOf(value) });
+  else if (name === 'speed') change({ speed: speedOf(Number(value)) });
   else if (name === 'tips' || name === 'readings' || name === 'deal') change({ [name]: yes });
 }
 const actions: Record<string, (button: HTMLElement) => void> = {
@@ -561,6 +578,7 @@ const actions: Record<string, (button: HTMLElement) => void> = {
   open(button) { said = ''; panels.push(button.dataset.panel as Panel); render(); },
   close() { panels.pop(); pending = null; render(); },
   set(button) { choice(button.dataset.name!, button.dataset.value!); },
+  faster(button) { change({ speed: speedOf(settings.speed + Number(button.dataset.by) * SPEED.step) }); },
   group(button) { group = Number(button.dataset.han); render(); over.querySelector('.panel')!.scrollTop = 0; },
   page() { page++; render(); },
   resume() { const left = loadSession(); if (left) resume(left); },
@@ -650,7 +668,12 @@ over.addEventListener('click', event => {
   if (dragged) { dragged = false; return; }
   if (!answered) act(buttonAt(event.target));
 });
+const isSlider = (target: EventTarget | null): target is HTMLInputElement => target instanceof HTMLInputElement && target.type === 'range';
+over.addEventListener('input', event => { if (isSlider(event.target)) tune(event.target); });
+/** Draws what had to wait for the slider. */
+function letSlide() { if (sliding) { sliding = false; render(); } }
 over.addEventListener('pointerdown', event => {
+  if (isSlider(event.target)) { sliding = true; return; }
   dragged = answered = false;
   pressed = event.isPrimary ? buttonAt(event.target) : null;
   if ((event.target as HTMLElement).closest('.felt')) drag = { x: event.clientX, y: event.clientY, moved: false };
@@ -678,6 +701,8 @@ function letGo(thrown: boolean) {
   setTimeout(() => { dragged = false; });
   if (thrown && up > FLICK && practice.allows(id)) { practice.selected = id; void throwChosen(); } else render();
 }
+// The slider has its last value only after the finger was lifted.
+for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => setTimeout(letSlide));
 window.addEventListener('pointerup', event => {
   const before = pressed, moved = dragged || drag?.moved;
   pressed = null;
