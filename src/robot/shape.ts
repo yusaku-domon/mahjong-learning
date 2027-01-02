@@ -41,7 +41,7 @@ export const HAND = [...WRIST_CABLE, 'plug', 'cuff', 'yoke', 'wrist', 'hand', 'c
 const ARM: readonly string[] = ['slide', 'first', 'rod', 'midYoke', 'mid', 'upper', 'upperRod', 'fore', 'foreRod', 'elbowYoke', 'elbow', ...ELBOW_CABLE, ...HAND];
 export type Side = 'right' | 'left';
 export const SIDES: readonly Side[] = ['right', 'left'];
-export const BONES: readonly string[] = ['mount', 'support', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];
+export const BONES: readonly string[] = ['mount', 'support', 'fork', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];
 
 /** What a part is made of: color, metalness and roughness. */
 export const PAINTS = { black: [0x171a20, .65, .3], edge: [0x30353d, .65, .3], dark: [0x0b0e12, .35, .42], steel: [0x656c75, .8, .28], rubber: [0x171b20, .05, .8] } as const;
@@ -157,6 +157,8 @@ function head(k: Kit) {
     k.box(.046, .009, .006, 'dark', x, y, -1.259);
   }
   k.rod(V(0, .02, -1.19), V(0, .02, -1.29), .215, 'edge', 24);
+  // The head can tilt to a side: it turns on the round plate, and the fork behind that stays upright.
+  k.bone = 'fork';
   k.rod(V(0, .02, -1.285), V(0, .02, -1.31), .175, 'black', 24);
   k.rounded(.36, .23, .20, .035, 'black', 0, .02, -1.37);
   k.rod(V(0, -.10, -1.4), V(0, .14, -1.4), .12, 'black');
@@ -171,6 +173,7 @@ function head(k: Kit) {
     k.rod(V(side * .252, .02, -1.85), V(side * .257, .02, -1.85), .029, 'dark');
   }
   k.cable([[-.12, .12, -1.31], [-.33, .14, -1.5], [-.34, .02, -1.9], [-.13, .10, -2.05]], .035);
+  k.bone = 'body';
   rail(k);
 }
 /** The rail that both shoulders slide on. */

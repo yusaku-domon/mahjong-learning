@@ -23,9 +23,10 @@ export type ArmPose = Readonly<{
   /** Where the shoulder is on its rail: 0 is beside the unit, 1 below it. */
   slide: number;
 }>;
-export type Eyes = Readonly<{ happy: number; gaze: number; y: number }>;
-/** `ride` is how far the robot has gone along the rail on the ceiling. */
-export type Pose = Readonly<{ pitch: number; yaw: number; swing: number; ride?: number; arms: Readonly<Record<Side, ArmPose>>; eyes: Eyes }>;
+/** `lid` is how far the upper lids come down, `slant` how they lie: more is determined, and less than nothing is sad. `dots` counts the points of a thought. */
+export type Eyes = Readonly<{ happy: number; gaze: number; y: number; lid?: number; slant?: number; dots?: number }>;
+/** `roll` tilts the head to a side. `ride` is how far the robot has gone along the rail on the ceiling. */
+export type Pose = Readonly<{ pitch: number; yaw: number; swing: number; roll?: number; ride?: number; arms: Readonly<Record<Side, ArmPose>>; eyes: Eyes }>;
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
 export const clamp = (v: number) => Math.max(0, Math.min(1, v));
@@ -166,6 +167,40 @@ export function wrist(t: number): Pose {
   const up = ease(t / 1.2) * (1 - ease((t - WRIST + 1.2) / 1.2)), turned = Math.PI * (ease((t - 1.1) / .9) - ease((t - 2.1) / .9)), bent = 1.3 * (ease((t - 3) / .7) - ease((t - 3.8) / .7));
   const arm = over(REST, { ...REST, wrist: V(1.7, -.9, 2.1) }, up, false);
   return { ...rest, arms: { right: { ...arm, twist: turned, forward: bent }, left: REST }, eyes: { ...CALM, gaze: 16 * up, y: 8 * up } };
+}
+/** From nothing to all of it and back, for a motion of a length: `rise` and `fall` are how long that takes. */
+const held = (t: number, length: number, rise: number, fall: number) => ease(t / rise) * (1 - ease((t - length + fall) / fall));
+/** Thinks: the head tilts, a hand goes up beside the face and turns around itself, stops, and turns back. Then it knows. */
+export const PONDER = 6;
+export function ponder(t: number): Pose {
+  const up = held(t, PONDER, 1.1, 1.1), thinks = ease((t - .3) / .6) * (1 - ease((t - 4.15) / .25)), knows = pulse(t, 4.2, 4.9);
+  const turned = 2 * Math.PI * (ease((t - 1) / 1.3) - ease((t - 2.5) / 1.5)), wanders = Math.sin((t - .6) * 1.7);
+  const arm = over(REST, { ...REST, wrist: V(2.85, .25, 1.25), forward: 2.5, open: .55 }, up, false);
+  return {
+    ...rest, pitch: -.03 * thinks + .05 * knows, yaw: .03 * thinks, roll: -.075 * thinks, arms: { right: { ...arm, twist: turned }, left: REST },
+    eyes: { ...CALM, gaze: 24 * thinks * wanders, y: -20 * thinks + 8 * knows, lid: .34 * thinks, dots: thinks * (1 + ((t - .6) * 1.6 % 3 + 3) % 3) },
+  };
+}
+/** Declares riichi: both shoulders go down, the hands come forward, and the head leans over the table. */
+export const READY = 3.2;
+export function ready(t: number): Pose {
+  const low = held(t, READY, .8, .9), leans = ease((t - .15) / .4) * (1 - ease((t - READY + .9) / .8)) + .35 * pulse(t, .35, .85);
+  const arm = over(REST, { ...REST, wrist: V(2.75, -1, 1.5), forward: .55, inward: .2, open: 0, slide: 1 }, low, false);
+  return { ...rest, pitch: .085 * leans, arms: both(() => ({ ...arm, slide: low })), eyes: { ...CALM, y: 10 * leans, lid: .36 * low, slant: .5 * low } };
+}
+/** Has lost: the arms hang down, the head sinks and sways, and sighs once. */
+export const LOST = 5;
+export function lost(t: number): Pose {
+  const down = held(t, LOST, 1.1, 1.2), sighs = pulse(t, 1.9, 3.3), sways = Math.sin((t - .5) * 2.4) * down;
+  const arm = over(REST, { ...REST, wrist: V(2.9, -1.2, .35), open: .9 }, down, false);
+  return { ...rest, pitch: .1 * down + .03 * sighs, roll: .035 * down + .012 * sways, swing: .012 * sways, arms: both(() => ({ ...arm, slide: down })), eyes: { ...CALM, y: 26 * down + 6 * sighs, lid: .42 * down + .1 * sighs, slant: -.55 * down } };
+}
+/** Is bored: lets the suction cup of a hand pop out and in, watches it, and likes it in the end. */
+export const BORED = 5.6;
+export function bored(t: number): Pose {
+  const up = held(t, BORED, 1.1, 1.1), pop = (from: number) => ease((t - from) / .16) * (1 - ease((t - from - .38) / .22)), pops = pop(1.3) + pop(2.1) + pop(2.9) + pop(3.35);
+  const arm = over(REST, { ...REST, wrist: V(2.75, -.75, 1.9), inward: .1, open: 1 }, up, false), likes = ease((t - 3.3) / .2) * (1 - ease((t - 4.5) / .4));
+  return { ...rest, yaw: .05 * up, roll: .05 * up, pitch: .02 * up + .012 * pops, arms: { right: { ...arm, cup: pops }, left: REST }, eyes: { happy: likes, gaze: 34 * up, y: 20 * up + 5 * pops, lid: .4 * up * (1 - likes) } };
 }
 /** Joy over a hand that was won. */
 export const GLAD = 1.7;

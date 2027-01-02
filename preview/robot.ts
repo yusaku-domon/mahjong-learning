@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { clap, clapLength, cross, crossLength, glad, GLAD, glance, GLANCE, nod, NOD, rest, ride, RIDE, slide, SLIDE, turn, wrist, WRIST, type Eyes, type Pose } from '../src/robot/motion';
+import { bored, BORED, clap, clapLength, cross, crossLength, glad, GLAD, glance, GLANCE, lost, LOST, nod, NOD, ponder, PONDER, ready, READY, rest, ride, RIDE, slide, SLIDE, turn, wrist, WRIST, type Eyes, type Pose } from '../src/robot/motion';
 import { Robot, RobotLook } from '../src/robot/robot';
 import { blinkAt, Screen } from '../src/robot/screen';
 import { straight } from '../src/robot/shape';
@@ -22,6 +22,10 @@ const MOVES: Record<string, { label: string; length: number; at?: (t: number, g:
   glance: { label: '見る', length: GLANCE, at: t => glance(t, 1) },
   glad: { label: '喜ぶ', length: GLAD, at: t => glad(t) },
   cross: { label: '腕組み', length: crossLength(1.8), at: (t, g) => g.cross(t) },
+  ponder: { label: '悩む', length: PONDER, at: t => ponder(t) },
+  ready: { label: 'リーチ', length: READY, at: t => ready(t) },
+  lost: { label: '負けた', length: LOST, at: t => lost(t) },
+  bored: { label: '退屈', length: BORED, at: t => bored(t) },
   wrist: { label: '手首を回す', length: WRIST, at: t => wrist(t) },
   slide: { label: '肩のスライド', length: SLIDE, at: t => slide(t) },
   ride: { label: '天井を移動', length: RIDE, at: t => ride(t) },

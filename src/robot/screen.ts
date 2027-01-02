@@ -22,7 +22,7 @@ function lines(ctx: CanvasRenderingContext2D, height: number) {
   ctx.fillStyle = 'rgba(0,0,0,.19)';
   for (let y = 0; y < height; y += 4) ctx.fillRect(0, y, W, 1);
 }
-function draw(ctx: CanvasRenderingContext2D, { happy, gaze, y }: Eyes, blink: number) {
+function draw(ctx: CanvasRenderingContext2D, { happy, gaze, y, lid = 0, slant = 0, dots = 0 }: Eyes, blink: number) {
   ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
   const back = ctx.createRadialGradient(W / 2, H * .42, 10, W / 2, H / 2, W * .6);
   back.addColorStop(0, '#182330'); back.addColorStop(1, '#080c12');
@@ -32,8 +32,19 @@ function draw(ctx: CanvasRenderingContext2D, { happy, gaze, y }: Eyes, blink: nu
     ctx.save();
     ctx.translate(x + gaze, 267 + y);
     ctx.scale(1 + .02 * happy, (1 - .04 * happy) * blink);
+    if (lid > .002 || Math.abs(slant) > .002) {
+      // The lid is a straight edge that cuts the eye. Its inner end, toward the other eye, is the lower one when it slants.
+      const edge = -112 + 180 * lid, tilt = 78 * slant * (x < W / 2 ? 1 : -1);
+      ctx.beginPath(); ctx.moveTo(-200, edge - tilt); ctx.lineTo(200, edge + tilt); ctx.lineTo(200, 200); ctx.lineTo(-200, 200); ctx.closePath(); ctx.clip();
+    }
     ctx.save(); ctx.translate(0, 13); ctx.shadowColor = '#135bff'; ctx.shadowBlur = 35 * SCALE; ctx.fillStyle = '#164cff'; dome(ctx, happy); ctx.fill(); ctx.restore();
     ctx.shadowColor = '#1ccfff'; ctx.shadowBlur = 28 * SCALE; ctx.fillStyle = '#62e7ee'; dome(ctx, happy); ctx.fill();
+    ctx.restore();
+  }
+  for (let i = 0; i < 3; i++) if (dots > i) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (dots - i) * 3); ctx.shadowColor = '#1ccfff'; ctx.shadowBlur = 16 * SCALE; ctx.fillStyle = '#82efff';
+    ctx.beginPath(); ctx.arc(W / 2 + (i - 1) * 62, 84, 15, 0, 7); ctx.fill();
     ctx.restore();
   }
   lines(ctx, H);
@@ -76,7 +87,7 @@ export class Screen {
   }
   /** `cheer` counts the seconds since the words began to run, or is null without them. */
   show(eyes: Eyes, blink: number, cheer: number | null) {
-    const key = [eyes.happy * 50, eyes.gaze * 2, eyes.y * 2, blink * 30].map(Math.round).join();
+    const key = [eyes.happy * 50, eyes.gaze * 2, eyes.y * 2, blink * 30, (eyes.lid ?? 0) * 90, (eyes.slant ?? 0) * 50, (eyes.dots ?? 0) * 10].map(Math.round).join();
     if (key !== this.drawn) { this.drawn = key; draw(this.ctx, eyes, blink); this.face.needsUpdate = true; }
     this.words.visible = cheer !== null;
     if (cheer !== null) { this.strip.offset.x = cheer * .5; this.words.material.opacity = Math.min(1, cheer * 2); }

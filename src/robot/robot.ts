@@ -25,9 +25,10 @@ export class Rig {
     support.position.copy(ANCHOR);
     this.root.position.x = pose.ride ?? 0;
     support.quaternion.setFromAxisAngle(UP, pose.swing);
-    body.quaternion.setFromEuler(new Euler(pose.pitch, pose.yaw, 0, 'YXZ'));
+    body.quaternion.setFromEuler(new Euler(pose.pitch, pose.yaw, pose.roll ?? 0, 'YXZ'));
+    this.bones.fork!.quaternion.setFromEuler(new Euler(pose.pitch, pose.yaw, 0, 'YXZ'));
     // The back of the head stays on the end of the support.
-    body.position.copy(SUPPORT).applyQuaternion(support.quaternion).add(ANCHOR).sub(BACK.clone().applyQuaternion(body.quaternion));
+    for (const part of [body, this.bones.fork!]) part.position.copy(SUPPORT).applyQuaternion(support.quaternion).add(ANCHOR).sub(BACK.clone().applyQuaternion(part.quaternion));
     for (const side of SIDES) this.arm(side, pose.arms[side]);
   }
   private arm(side: Side, pose: ArmPose) {

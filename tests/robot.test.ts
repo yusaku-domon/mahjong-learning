@@ -2,7 +2,7 @@ import { Box3, Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { LYING, PLACES, SEATS, TABLE, TILE } from '../preview/seats';
 import { bend, HOLD, middle } from '../src/robot/arm';
-import { clap, clapLength, cross, crossLength, glance, GLANCE, nod, NOD, ride, RIDE, GLAD, glad, rest, slide, SLIDE, turn, WAITING, wrist, WRIST, type Pose } from '../src/robot/motion';
+import { bored, BORED, clap, clapLength, cross, crossLength, glance, GLANCE, lost, LOST, nod, NOD, ponder, PONDER, ready, READY, ride, RIDE, GLAD, glad, rest, slide, SLIDE, turn, WAITING, wrist, WRIST, type Pose } from '../src/robot/motion';
 import { Rig } from '../src/robot/robot';
 import { ANCHOR, BACK, BONES, ELBOW_CABLE, joined, LINK, OUTSIDE, partsOf, SHOULDER, shoulderAt, SIDES, SUPPORT, WRIST_CABLE, type Side } from '../src/robot/shape';
 import { gap, gapToBox, HEAD, rodsOf, type Rod } from './rods';
@@ -12,7 +12,7 @@ const set = (pose: Pose) => { rig.pose(pose); rig.root.updateMatrixWorld(true); 
 const at = (bone: string, p = V(0, 0, 0)) => rig.bones[bone]!.localToWorld(p.clone());
 /** Every motion, with its length. */
 const MOTIONS: readonly (readonly [string, number, (t: number) => Pose])[] = [
-  ['nod', NOD, t => nod(t)], ['glance left', GLANCE, t => glance(t, -1)], ['glance right', GLANCE, t => glance(t, 1)], ['glad', GLAD, t => glad(t)], ['slide', SLIDE, t => slide(t)], ['ride', RIDE, t => ride(t)], ['wrist', WRIST, t => wrist(t)], ['cross', crossLength(1.8), t => cross(t)], ['clap', clapLength(4), t => clap(t, 4)],
+  ['nod', NOD, t => nod(t)], ['glance left', GLANCE, t => glance(t, -1)], ['glance right', GLANCE, t => glance(t, 1)], ['glad', GLAD, t => glad(t)], ['slide', SLIDE, t => slide(t)], ['ride', RIDE, t => ride(t)], ['ponder', PONDER, t => ponder(t)], ['ready', READY, t => ready(t)], ['lost', LOST, t => lost(t)], ['bored', BORED, t => bored(t)], ['wrist', WRIST, t => wrist(t)], ['cross', crossLength(1.8), t => cross(t)], ['clap', clapLength(4), t => clap(t, 4)],
   ...SIDES.map(side => [`turn ${side}`, TURN, (t: number) => turn(t, TURN, side, PLACES).pose] as const),
 ];
 const through = (length: number, each: (t: number) => void, step = FRAME) => { for (let t = 0; t <= length + step / 2; t += step) each(t); };
@@ -68,7 +68,7 @@ describe.each(MOTIONS)('the motion %s', (_, length, pose) => {
         expect(wrist.distanceTo(still)).toBeLessThan(1e-6);
         for (const key of Object.keys(usual) as (keyof typeof usual)[]) expect(others[key], key).toBeCloseTo(usual[key], 6);
       }
-      for (const n of [end.pitch, end.yaw, end.swing, end.ride ?? 0, end.eyes.happy, end.eyes.gaze, end.eyes.y]) expect(Math.abs(n)).toBeLessThan(1e-6);
+      for (const n of [end.pitch, end.yaw, end.swing, end.roll ?? 0, end.ride ?? 0, end.eyes.lid ?? 0, end.eyes.slant ?? 0, end.eyes.dots ?? 0, end.eyes.happy, end.eyes.gaze, end.eyes.y]) expect(Math.abs(n)).toBeLessThan(1e-6);
     }
   });
   it('keeps the cables of elbow and wrist clear of the joints and the screen', () => {
