@@ -64,7 +64,7 @@ const EYES: Record<string, { label: string; eyes: Partial<Eyes> | null; blink: n
 /** The robot is black, so that even the dark one is not too dark. */
 const GROUNDS = { light: { label: '明るい', color: '#cfd8dc' }, dark: { label: '暗い', color: '#35454e' } } as const;
 /** What holds the head. With `all` they hang side by side. */
-const HUNG = { all: { label: '4つ並べる' }, ...HOLDS };
+const HUNG = { all: { label: '2つ並べる' }, ...HOLDS };
 const SETS = { hold: ['支え', HUNG], move: ['動き', MOVES], view: ['見る所', VIEWS], eyes: ['目', EYES], hand: ['手の大きさ', HANDS], ground: ['背景', GROUNDS] } as const;
 type Row = readonly [set: string, label: string, all: Readonly<Record<string, { readonly label: string }>>];
 /** The rows of buttons. What the support does has one of its own. */
@@ -104,11 +104,11 @@ function robotOf(hold: Hung): Robot {
   if (!robot) { robots.set(key, robot = new Robot(lookOf(hold), new Screen(), HANDS[state.hand].size)); world.add(robot.group); }
   return robot;
 }
-world.add(lookOf('spine').rail(straight(7)));
+world.add(lookOf('thick').rail(straight(7)));
 /** The parts of the picture, from left to right. */
 type Pane = Readonly<{ hold: Hung; label?: string; pose?: Pose }>;
 function panes(): readonly Pane[] {
-  const { beside } = MOVES[state.move]!, hold = state.hold === 'all' ? 'spine' : state.hold;
+  const { beside } = MOVES[state.move]!, hold = state.hold === 'all' ? 'thick' : state.hold;
   if (beside) return [{ hold, label: '今のポーズ' }, { hold, label: 'ひじの低いポーズ', pose: beside }];
   return state.hold === 'all' ? (Object.keys(HOLDS) as Hung[]).map(one => ({ hold: one, label: HOLDS[one].label })) : [{ hold }];
 }
