@@ -23,8 +23,8 @@ export type ArmPose = Readonly<{
   /** Where the shoulder is on its rail: 0 is beside the unit, 1 below it. */
   slide: number;
 }>;
-/** `lid` is how far the upper lids come down, `slant` how they lie: more is determined, and less than nothing is sad. `dots` counts the points of a thought. */
-export type Eyes = Readonly<{ happy: number; gaze: number; y: number; lid?: number; slant?: number; dots?: number }>;
+/** `lid` is how far the upper lids come down, `slant` how they lie: more is determined, and less than nothing is sad. `dots` counts the points of a thought, and `aside` is where they are: 0 is in the middle, 1 above the eye toward +x. */
+export type Eyes = Readonly<{ happy: number; gaze: number; y: number; lid?: number; slant?: number; dots?: number; aside?: number }>;
 /** `roll` tilts the head to a side. `ride` is how far the robot has gone along the rail on the ceiling. */
 export type Pose = Readonly<{ pitch: number; yaw: number; swing: number; roll?: number; ride?: number; arms: Readonly<Record<Side, ArmPose>>; eyes: Eyes }>;
 
@@ -59,31 +59,15 @@ export function glance(t: number, toward: 1 | -1): Pose {
   return { ...rest, yaw: toward * .12 * over(.1), eyes: { ...CALM, gaze: toward * 26 * clamp(over(0) + over(.1)) } };
 }
 
-const FOLD = 1.1, LATER = .36, APART = .46, TOUCH = .172;
-export const crossLength = (hold: number) => 2 * (FOLD + LATER) + hold;
+const APART = .46, TOUCH = .172;
 export const RAISE = 1.1, CLAP = .44;
 export const clapLength = (times: number) => 2 * RAISE + times * CLAP;
 /**
- * What the hands do before the screen depends on the room there: how large they are, where the wrists of the crossed arms
- * lie (height and depth), how far the eyes look up over them, and how the hands get to where they clap.
+ * How the hands clap before the screen depends on the room there: how large they are, and how they get to where they meet.
  */
-export type Room = Readonly<{ hand: number; right: readonly [y: number, z: number]; left: readonly [y: number, z: number]; up: number; clap: Readonly<{ y: number; out: number; via: readonly [Vector3, Vector3] }> }>;
-/** The gestures of both arms, for a robot that has so much room. */
-export function gestures({ hand, right, left, up: over, clap: { y: high, out, via } }: Room) {
-  /** The arms cross in front of the lower edge of the screen, and the eyes stay free. The right one lies on top. */
-  const crossed: Record<Side, ArmPose> = {
-    right: { wrist: V(-.22, ...right), out: 2.5, inward: 1.85, forward: 0, twist: 0, open: 0, flat: 1, cup: 0, slide: 0 },
-    left: { wrist: V(-.22, ...left), out: 2.5, inward: 1.85, forward: 0, twist: 0, open: 0, flat: 1, cup: 0, slide: 0 },
-  };
-  const crossing = { right: between(REST, crossed.right, [V(3, -.4, 1.3), V(2.1, right[0] + .62, 2.25)]), left: between(REST, crossed.left, [V(3, -.7, 1.3), V(2.2, left[0] + .2, 2.1)]) };
-  function cross(t: number, hold = 1.8): Pose {
-    const end = crossLength(hold), s = (side: Side) => {
-      const wait = side === 'right' ? LATER : 0;
-      return ease((t - wait) / FOLD) * (1 - ease((t - end + FOLD + wait) / FOLD));
-    };
-    const way = ease(t / FOLD) * (1 - ease((t - end + FOLD) / FOLD)), pitch = .035 * way;
-    return { ...rest, pitch, arms: both(side => crossing[side](s(side))), eyes: { ...withEyes(pitch, 0), y: pitch * 120 - over * way } };
-  }
+export type Room = Readonly<{ hand: number; clap: Readonly<{ y: number; out: number; via: readonly [Vector3, Vector3] }> }>;
+/** The applause, for a robot that has so much room. */
+export function gestures({ hand, clap: { y: high, out, via } }: Room) {
   /** The hands stand up in front of the screen, below the eyes, and meet in the middle. */
   const clapPose = (x: number): ArmPose => ({ wrist: V(x, high, 1.62), out, inward: 0, forward: 2.85, twist: 0, open: 0, flat: 1, cup: 0, slide: 0 });
   const raising = between(REST, clapPose(TOUCH + APART), via);
@@ -94,10 +78,10 @@ export function gestures({ hand, right, left, up: over, clap: { y: high, out, vi
     const arm = up < 1 ? raising(up) : clapPose(TOUCH + APART - (TOUCH - Math.max(.105, TOUCH * hand) + APART) * closed), pitch = -.03 * up + .018 * closed;
     return { ...rest, pitch, arms: both(() => arm), eyes: { happy: clamp(up * 1.3), gaze: 0, y: -4 * up } };
   }
-  return { cross, clap };
+  return { clap };
 }
-/** The gestures with hands of full size, and nothing in their way. */
-export const { cross, clap } = gestures({ hand: 1, right: [-1.62, 1.98], left: [-2.1, 1.88], up: 0, clap: { y: -2.02, out: 2.62, via: [V(3, -.4, 1.2), V(2.1, -1.5, 2)] } });
+/** The applause with hands of full size, and nothing in their way. */
+export const { clap } = gestures({ hand: 1, clap: { y: -2.02, out: 2.62, via: [V(3, -.4, 1.2), V(2.1, -1.5, 2)] } });
 
 /** Where the tiles of a turn lie, with +x toward the arm that takes them. */
 export type Places = Readonly<{ wall: Vector3; drawn: Vector3; chosen: Vector3; river: Vector3 }>;
@@ -170,15 +154,16 @@ export function wrist(t: number): Pose {
 }
 /** From nothing to all of it and back, for a motion of a length: `rise` and `fall` are how long that takes. */
 const held = (t: number, length: number, rise: number, fall: number) => ease(t / rise) * (1 - ease((t - length + fall) / fall));
-/** Thinks: the head tilts, a hand goes up beside the face and turns around itself, stops, and turns back. Then it knows. */
+/** Thinks: the head tilts, a hand goes up beside the face, turns around itself and stops. Then it knows, and the hand goes back the way it came. Seen from a corner, the dots go `aside`, to the side of that hand. */
 export const PONDER = 6;
-export function ponder(t: number): Pose {
-  const up = held(t, PONDER, 1.1, 1.1), thinks = ease((t - .3) / .6) * (1 - ease((t - 4.15) / .25)), knows = pulse(t, 4.2, 4.9);
-  const turned = 2 * Math.PI * (ease((t - 1) / 1.3) - ease((t - 2.5) / 1.5)), wanders = Math.sin((t - .6) * 1.7);
+export function ponder(t: number, side: Side = 'right', aside = 0): Pose {
+  const sign = side === 'right' ? 1 : -1;
+  const up = held(t, PONDER, 1.1, 1.1), thinks = ease((t - .3) / .6) * (1 - ease((t - 3.2) / .25)), knows = pulse(t, 3.25, 3.95);
+  const turned = 2 * Math.PI * held(t - 1, PONDER - 2, 1.3, 1.3), wanders = Math.sin((t - .6) * 1.7);
   const arm = over(REST, { ...REST, wrist: V(2.85, .25, 1.25), forward: 2.5, open: .55 }, up, false);
   return {
-    ...rest, pitch: -.03 * thinks + .05 * knows, yaw: .03 * thinks, roll: -.075 * thinks, arms: { right: { ...arm, twist: turned }, left: REST },
-    eyes: { ...CALM, gaze: 24 * thinks * wanders, y: -20 * thinks + 8 * knows, lid: .34 * thinks, dots: thinks * (1 + ((t - .6) * 1.6 % 3 + 3) % 3) },
+    ...rest, pitch: -.03 * thinks + .05 * knows, yaw: .03 * sign * thinks, roll: -.075 * sign * thinks, arms: both(one => one === side ? { ...arm, twist: turned } : REST),
+    eyes: { ...CALM, gaze: 24 * sign * thinks * wanders, y: -20 * thinks + 8 * knows, lid: .34 * thinks, aside: aside * sign, dots: thinks * (1 + ((t - .6) * 1.6 % 3 + 3) % 3) },
   };
 }
 /** Declares riichi: both shoulders go down, the hands come forward, and the head leans over the table. */
@@ -210,18 +195,18 @@ export function glad(t: number): Pose {
 }
 
 /** What the robots do while the learner thinks: nothing at first, and then one of them something small, less and less often. */
-export const waiting = (crossing: typeof cross) => {
+/** The player across, who is seen best, is the first to think. The others use the hand that is nearer to the middle of the picture. */
+export const WAITING = (() => {
   const all = [
     { length: NOD, says: '頷く', at: () => (t: number) => nod(t) },
-    { length: crossLength(1.8), says: '腕を組む', at: () => (t: number) => crossing(t) },
+    { length: PONDER, says: '悩む', at: (_: number, seat: number) => (t: number) => ponder(t, seat === 1 ? 'left' : 'right', Number(seat !== 2)) },
     { length: GLANCE, says: '相手を見る', at: (n: number) => (t: number) => glance(t, n % 2 ? 1 : -1) },
   ];
   let from = 5;
   return Array.from({ length: 14 }, (_, n) => {
-    const { length, says, at } = all[n % all.length]!, one = { from, length, says, seat: ([2, 1, 3] as const)[(n + Math.floor(n / 3)) % 3]!, at: at(n) };
+    const { length, says, at } = all[n % all.length]!, seat = ([1, 2, 3] as const)[(n + Math.floor(n / 3)) % 3]!, one = { from, length, says, seat, at: at(n, seat) };
     from += length + 2.5 + n * .7;
     return one;
   });
-};
-export const WAITING = waiting(cross);
+})();
 export const armsOf = (pose: Pose) => SIDES.map(side => [side, pose.arms[side]] as const);

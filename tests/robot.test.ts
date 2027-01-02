@@ -2,7 +2,7 @@ import { Box3, Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { LYING, PLACES, SEATS, TABLE, TILE } from '../preview/seats';
 import { bend, HOLD, middle } from '../src/robot/arm';
-import { bored, BORED, clap, clapLength, cross, crossLength, glance, GLANCE, lost, LOST, nod, NOD, ponder, PONDER, ready, READY, ride, RIDE, GLAD, glad, rest, slide, SLIDE, turn, WAITING, wrist, WRIST, type Pose } from '../src/robot/motion';
+import { bored, BORED, clap, clapLength, glance, GLANCE, lost, LOST, nod, NOD, ponder, PONDER, ready, READY, ride, RIDE, GLAD, glad, rest, slide, SLIDE, turn, WAITING, wrist, WRIST, type Pose } from '../src/robot/motion';
 import { Rig } from '../src/robot/robot';
 import { ANCHOR, BACK, BONES, ELBOW_CABLE, joined, LINK, OUTSIDE, partsOf, SHOULDER, shoulderAt, SIDES, SUPPORT, WRIST_CABLE, type Side } from '../src/robot/shape';
 import { gap, gapToBox, HEAD, rodsOf, type Rod } from './rods';
@@ -12,7 +12,7 @@ const set = (pose: Pose) => { rig.pose(pose); rig.root.updateMatrixWorld(true); 
 const at = (bone: string, p = V(0, 0, 0)) => rig.bones[bone]!.localToWorld(p.clone());
 /** Every motion, with its length. */
 const MOTIONS: readonly (readonly [string, number, (t: number) => Pose])[] = [
-  ['nod', NOD, t => nod(t)], ['glance left', GLANCE, t => glance(t, -1)], ['glance right', GLANCE, t => glance(t, 1)], ['glad', GLAD, t => glad(t)], ['slide', SLIDE, t => slide(t)], ['ride', RIDE, t => ride(t)], ['ponder', PONDER, t => ponder(t)], ['ready', READY, t => ready(t)], ['lost', LOST, t => lost(t)], ['bored', BORED, t => bored(t)], ['wrist', WRIST, t => wrist(t)], ['cross', crossLength(1.8), t => cross(t)], ['clap', clapLength(4), t => clap(t, 4)],
+  ['nod', NOD, t => nod(t)], ['glance left', GLANCE, t => glance(t, -1)], ['glance right', GLANCE, t => glance(t, 1)], ['glad', GLAD, t => glad(t)], ['slide', SLIDE, t => slide(t)], ['ride', RIDE, t => ride(t)], ['ponder', PONDER, t => ponder(t)], ['ponder left', PONDER, t => ponder(t, 'left', 1)], ['ready', READY, t => ready(t)], ['lost', LOST, t => lost(t)], ['bored', BORED, t => bored(t)], ['wrist', WRIST, t => wrist(t)], ['clap', clapLength(4), t => clap(t, 4)],
   ...SIDES.map(side => [`turn ${side}`, TURN, (t: number) => turn(t, TURN, side, PLACES).pose] as const),
 ];
 const through = (length: number, each: (t: number) => void, step = FRAME) => { for (let t = 0; t <= length + step / 2; t += step) each(t); };
@@ -112,7 +112,7 @@ describe.each(MOTIONS)('the motion %s', (_, length, pose) => {
     for (const key of ['head', 'support', 'table'] as const) expect(low[key], key).toBeGreaterThan(.02);
   });
 });
-describe('crossing and applause', () => it('pass over the tiles on the table', () => {
+describe('gestures and applause', () => it('pass over the tiles on the table', () => {
   let low = 9;
   const boxes = [...LYING, ...Object.values(PLACES)].flatMap(p => [1, -1].map(sign => new Box3().setFromCenterAndSize(V(p.x * sign, p.y, p.z), V(TILE.w, TILE.h, TILE.d))));
   for (const [name, length, pose] of MOTIONS) if (!name.startsWith('turn')) through(length, t => { set(pose(t)); for (const rod of SIDES.flatMap(armOf)) for (const box of boxes) low = Math.min(low, gapToBox(rod, box)); }, 1 / 20);

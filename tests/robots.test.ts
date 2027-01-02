@@ -203,7 +203,7 @@ describe('the gestures', () => {
   it('clap over the tiles', () => doing(robots => robots.cheer(4, 1.25, 1000), 5, 1), 20_000);
 });
 describe('the robots by themselves', () => {
-  type Shown = [{ happy: number }, number, number | null];
+  type Shown = [{ happy: number; dots: number }, number, number | null];
   const face = (robots: SeatRobots, i: number) => (robots.players[i]!.robot.screen as unknown as { shown: Shown }).shown;
   /** Goes on for so many seconds, and tells for how many of them something new was to be seen. */
   const run = (robots: SeatRobots, from: number, seconds: number, each: (now: number) => void = () => {}) => {
@@ -231,11 +231,38 @@ describe('the robots by themselves', () => {
   it('stop soon when the learner goes on', () => {
     const robots = new SeatRobots();
     robots.wait(true, 1000);
-    const { from } = WAITING.find(w => w.says === '腕を組む')!, folded = 1000 + (from + 2) * 1000;
-    run(robots, 1000, folded / 1000 - 1);
-    robots.wait(false, folded);
-    expect(run(robots, folded, 3)).toBeLessThan(1);
+    const { from } = WAITING.find(w => w.says === '悩む')!, deep = 1000 + (from + 2) * 1000;
+    run(robots, 1000, deep / 1000 - 1);
+    robots.wait(false, deep);
+    expect(run(robots, deep, 4)).toBeLessThan(1.6);
     expect(robots.due).toBe(null);
+  });
+  describe('that think', () => {
+    const { from, seat } = WAITING.find(w => w.says === '悩む')!, hand = (robots: SeatRobots) => { robots.group.updateMatrixWorld(true); return rig(robots, seat).bones['right.hand']!; };
+    /** Starts to wait, and stops at a time within the thought. */
+    const until = (into: number, each: (robots: SeatRobots) => void = () => {}) => { const robots = new SeatRobots(), stop = 1000 + (from + into) * 1000; robots.wait(true, 1000); run(robots, 1000, stop / 1000 - 1, () => each(robots)); return { robots, stop }; };
+    it('show dots, and take the hand back without a jump whenever the learner goes on', () => {
+      for (let into = .4; into < 6; into += .35) {
+        let was: Vector3 | null = null, turned = new Quaternion(), dots = 0, most = 0, turns = 0;
+        const look = (robots: SeatRobots) => { const at = hand(robots).getWorldPosition(new Vector3()), is = hand(robots).getWorldQuaternion(new Quaternion()); if (was) { most = Math.max(most, at.distanceTo(was)); turns = Math.max(turns, is.angleTo(turned)); } was = at; turned = is; dots = Math.max(dots, face(robots, seat - 1)[0].dots); };
+        const { robots, stop } = until(into, look);
+        if (into > 2.5) expect(dots).toBeGreaterThan(2.5);
+        robots.wait(false, stop);
+        run(robots, stop, 4, () => look(robots));
+        // It goes back three times as fast.
+        expect(most, `after ${into.toFixed(2)}`).toBeLessThan(.32);
+        expect(turns, `after ${into.toFixed(2)}`).toBeLessThan(.7);
+        expect(face(robots, seat - 1)[0].dots).toBe(0);
+      }
+    });
+    it('do not spin the hand when something else comes up', () => {
+      const { robots, stop } = until(2.7), was = new Quaternion(), is = new Quaternion();
+      let angle = 0;
+      hand(robots).getWorldQuaternion(was);
+      robots.glad(seat, stop);
+      run(robots, stop, .6, () => { hand(robots).getWorldQuaternion(is); angle += was.angleTo(is); was.copy(is); });
+      expect(angle).toBeLessThan(4);
+    });
   });
   it('clap for the learner with happy eyes and the words, also when they were waiting', () => {
     const robots = new SeatRobots(), happy = [0, 0, 0], words = [0, 0, 0];

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Seat } from '../core/game';
 import { gripFor, HOLD, within, workSlide } from '../robot/arm';
-import { clapLength, gestures, glad, GLAD, over as across, rest, waiting, type ArmPose, type Eyes, type Pose } from '../robot/motion';
+import { clapLength, gestures, glad, GLAD, over as across, rest, WAITING, type ArmPose, type Pose } from '../robot/motion';
 import { Robot, RobotLook } from '../robot/robot';
 import { blinkAt, Screen } from '../robot/screen';
 import { around, POLE, SIDES, type Side } from '../robot/shape';
@@ -13,14 +13,14 @@ type Placed = Readonly<{ position: THREE.Vector3; quaternion: THREE.Quaternion; 
 /** What an arm does: it goes from where it was to its goal, and stays there. The goal may move, like a tile that is carried. */
 type Arm = { from: ArmPose; began: number; lasts: number; load: readonly THREE.Object3D[] | null; shown: ArmPose };
 type Gesture = { at: (t: number) => Pose; length: number; began: number; pace: number; words: boolean };
-type Head = { pitch: number; yaw: number; swing: number } & { -readonly [K in keyof Eyes]: Eyes[K] };
-const HEAD = ['pitch', 'yaw', 'swing', 'happy', 'gaze', 'y'] as const, ENOUGH = { pitch: .0005, yaw: .0005, swing: .0005, happy: .01, gaze: .3, y: .3 } as const;
+/** All that the head does, and from where on a difference no longer shows. */
+const ENOUGH = { pitch: .0005, yaw: .0005, roll: .0005, swing: .0005, happy: .01, gaze: .3, y: .3, lid: .005, slant: .01, dots: .05, aside: .01 } as const, HEAD = Object.keys(ENOUGH) as (keyof typeof ENOUGH)[];
+type Head = Record<keyof typeof ENOUGH, number>;
 const HALF = TILE.map(n => n / 2 / ROBOT.scale), BACK = 420;
 /** How high a wrist is that passes over the tiles on the table. */
 const high = (y: number) => (y - ROBOT.y) / ROBOT.scale;
 /** All three clap at once, so the hands rise close to the screen, away from the neighbors. */
-export const SEATED = gestures({ hand: ROBOT.hand, right: [high(1), 2.05], left: [high(.7), 1.8], up: 0, clap: { y: high(.75), out: 2.2, via: [new THREE.Vector3(2.85, .8, .3), new THREE.Vector3(1.1, high(1.6), 2)] } });
-const WAITING = waiting(SEATED.cross);
+export const SEATED = gestures({ hand: ROBOT.hand, clap: { y: high(.75), out: 2.2, via: [new THREE.Vector3(2.85, .8, .3), new THREE.Vector3(1.1, high(1.6), 2)] } });
 const same = (a: ArmPose, b: ArmPose) => a === b || a.wrist.distanceTo(b.wrist) < 1e-5 && (['out', 'inward', 'forward', 'twist', 'open', 'flat', 'cup', 'slide'] as const).every(key => Math.abs(a[key] - b[key]) < 1e-5);
 /** The height that the fingers keep over a place: a wall is two tiles high, also beside its last one. */
 function ledge({ x, z }: THREE.Vector3): number {
@@ -43,7 +43,9 @@ function ownSide(at: THREE.Vector3): THREE.Vector3 {
 }
 /** Whether tiles lie where the hand of a player does. */
 const near = (tiles: readonly Placed[]) => tiles.some(({ position: { x, z } }) => Math.max(Math.abs(x), Math.abs(z)) > WALL.z + .2);
-const headOf = ({ pitch, yaw, swing, eyes }: Pose): Head => ({ pitch, yaw, swing, ...eyes });
+const headOf = ({ pitch, yaw, roll = 0, swing, eyes }: Pose): Head => ({ pitch, yaw, roll, swing, lid: 0, slant: 0, dots: 0, aside: 0, ...eyes });
+/** The same hand with less than half a turn in its wrist, so that it does not spin on its way back. */
+const unwound = (arm: ArmPose): ArmPose => ({ ...arm, twist: arm.twist - 2 * Math.PI * Math.round(arm.twist / (2 * Math.PI)) });
 
 /** One of the other players. Its arms follow the tiles, so that hand and tile can never part. */
 class Player {
@@ -99,7 +101,7 @@ class Player {
     this.lean = load.length > 1 ? 0 : Math.max(-RIDE.most, Math.min(RIDE.most, x * RIDE.share));
   }
   get holds() { return SIDES.some(side => this.arms[side].load !== null); }
-  private send(side: Side, load: Arm['load'], now: number, lasts: number) { Object.assign(this.arms[side], { from: this.arms[side].shown, began: now, lasts, load }); }
+  private send(side: Side, load: Arm['load'], now: number, lasts: number) { Object.assign(this.arms[side], { from: unwound(this.arms[side].shown), began: now, lasts, load }); }
   /** Lets go of tiles that have arrived. */
   release(tile: THREE.Object3D, now: number) { for (const side of SIDES) if (this.arms[side].load?.at(-1) === tile) { this.send(side, null, now, this.back); this.lean = 0; } }
   /** Does something by itself. What it did before ends where it is. */
@@ -109,7 +111,7 @@ class Player {
   }
   /** Whether a hand has work to do, or comes back from it. */
   busy(now: number) { return SIDES.some(side => this.arms[side].load !== null || now < this.arms[side].began + this.arms[side].lasts); }
-  /** Ends a gesture soon. Each one is the same backward, so it goes back from where it is. */
+  /** Ends a gesture soon. The arms do the same backward in each one, so it goes back from where it is. */
   calm(now: number) {
     const g = this.gesture;
     if (!g || g.pace > 2) return;
@@ -153,9 +155,9 @@ class Player {
     return { more: more || blink < 1, changed: changed || blink < 1 || words !== null };
   }
   private show(blink: number, words: number | null = null) {
-    const { pitch, yaw, swing, happy, gaze, y } = this.head;
-    this.robot.rig.pose({ pitch, yaw, swing, ride: this.ride, arms: { right: this.arms.right.shown, left: this.arms.left.shown }, eyes: rest.eyes });
-    this.robot.screen.show({ happy, gaze, y }, blink, words);
+    const { pitch, yaw, roll, swing, ...eyes } = this.head;
+    this.robot.rig.pose({ pitch, yaw, roll, swing, ride: this.ride, arms: { right: this.arms.right.shown, left: this.arms.left.shown }, eyes: rest.eyes });
+    this.robot.screen.show(eyes, blink, words);
   }
 }
 

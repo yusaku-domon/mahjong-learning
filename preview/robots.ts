@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { HOLD } from '../src/robot/arm';
-import { clap, clapLength, cross, crossLength, rest, ride, RIDE, turn, WAITING, type Pose } from '../src/robot/motion';
+import { clap, clapLength, ponder, PONDER, rest, ride, RIDE, turn, WAITING, type Pose } from '../src/robot/motion';
 import { Robot, RobotLook } from '../src/robot/robot';
 import { blinkAt, Screen } from '../src/robot/screen';
 import { around, POLE } from '../src/robot/shape';
@@ -9,8 +9,8 @@ import './robots.css';
 import { LYING, PLACES, SEATS, TABLE, TILE } from './seats';
 
 /** A page to look at the robots by themselves. The game does not use it, and it is not published. */
-const WAIT = 24, CLAPS = 12, WIN = clapLength(CLAPS) + 1, CROSS = crossLength(1.8) + .6;
-const SPEEDS = [[12, 'ゆっくり'], [6, 'ふつう'], [3, '速い']] as const, SCENES = [['all', '通し'], ['turns', '手番'], ['wait', '待つ'], ['cross', '腕組み'], ['win', '拍手'], ['ride', '天井を移動']] as const;
+const WAIT = 24, CLAPS = 12, WIN = clapLength(CLAPS) + 1;
+const SPEEDS = [[12, 'ゆっくり'], [6, 'ふつう'], [3, '速い']] as const, SCENES = [['all', '通し'], ['turns', '手番'], ['wait', '待つ'], ['ponder', '悩む'], ['win', '拍手'], ['ride', '天井を移動']] as const;
 const VIEWS = [['all', '全体'], ['player', '自分の席'], ['one', '1体'], ['hand', '手元'], ['back', '背面'], ['rail', '天井のレール']] as const;
 type Name = typeof SCENES[number][0];
 let scene: Name = 'all', view: typeof VIEWS[number][0] = 'all', seat = 0, length: number = 6, playing = true, time = 0, turned = { x: 0, y: 0 }, near = 1;
@@ -71,11 +71,11 @@ function momentAt(name: Name, t: number): Moment {
     const now = WAITING.find(w => t >= w.from && t < w.from + w.length), who = now ? [2, 3, 1].indexOf(now.seat) : -1;
     return { ...all, poses: SEATS.map((_, s) => s === who ? now!.at(t - now!.from) : rest), says: `あなたの番を待つ　${now ? `${SEATS[who]!.name}が${now.says}` : ''}` };
   }
-  if (name === 'cross') return { ...all, poses: SEATS.map((_, s) => s === seat ? cross(t) : rest), says: `${SEATS[seat]!.name}　腕を組む` };
+  if (name === 'ponder') return { ...all, poses: SEATS.map((_, s) => s === seat ? ponder(t) : rest), says: `${SEATS[seat]!.name}　悩む` };
   if (name === 'ride') return { ...all, poses: SEATS.map((_, s) => ride(t - s * .25)), says: '天井のレールを移動' };
   return { ...all, poses: SEATS.map((_, s) => clap(t - s * .09, CLAPS)), says: '勝利　拍手', cheer: Math.max(0, t - .6) };
 }
-const lengthOf = (name: Name): number => ({ all: 3 * length + WAIT + WIN, turns: 3 * length, wait: WAIT, cross: CROSS, win: WIN, ride: RIDE + 1.3 })[name];
+const lengthOf = (name: Name): number => ({ all: 3 * length + WAIT + WIN, turns: 3 * length, wait: WAIT, ponder: PONDER + .6, win: WIN, ride: RIDE + 1.3 })[name];
 
 const spot = new THREE.Matrix4(), turnOf = SEATS.map(s => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), s.turn)), ONE = new THREE.Vector3(1, 1, 1);
 const fromSeat = (p: THREE.Vector3, s: number) => p.clone().applyQuaternion(turnOf[s]!).add(new THREE.Vector3(...SEATS[s]!.at));
