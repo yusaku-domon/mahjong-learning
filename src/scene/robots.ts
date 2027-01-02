@@ -169,7 +169,8 @@ export class SeatRobots {
   readonly players: readonly Player[];
   /** More is slower. */
   set pace(pace: number) { for (const p of this.players) p.back = BACK * pace; }
-  private look = new RobotLook();
+  /** The room is dark behind the black arms. */
+  private look = new RobotLook(.4);
   readonly rail = this.look.rail(TRACK);
   private last = 0;
   private waits: { began: number; next: number } | null = null;

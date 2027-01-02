@@ -310,10 +310,10 @@ async function end(token: number) {
   if (result?.kind === 'win') {
     const sad = payers(result);
     for (const seat of sad) scene?.lost(seat);
-    // The result hides the player across, so it comes later when someone hangs the head. Two wins take long enough.
+    // The result hides the player across, so it comes later when a robot is glad or hangs its head. Two wins take long enough.
     for (const { winner } of result.wins) {
       if (winner === 0) scene?.cheer(); else scene?.glad(winner);
-      await callOut(winner, result.from === null ? 'ツモ' : 'ロン', winner === 0 ? 2600 : sad.length && result.wins.length === 1 ? 2000 : 1300);
+      await callOut(winner, result.from === null ? 'ツモ' : 'ロン', winner === 0 ? 2600 : result.wins.length === 1 ? 2000 : 1300);
       if (token !== run) return;
     }
   } else if (result) {

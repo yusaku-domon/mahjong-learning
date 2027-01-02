@@ -107,10 +107,17 @@ export class Rig {
 }
 
 /** What all robots share: one shape and one material, so that a robot is drawn in one go. */
+/** A cool light from behind and above, which only the robots catch: it draws their edges, and is added in the shader as a real lamp would light the table as well. */
+const RIM = `#include <emissivemap_fragment>
+  float edge = 1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.), above = dot(normal, (viewMatrix * vec4(0., 1., 0., 0.)).xyz);
+  totalEmissiveRadiance += vec3(.55, .72, .9) * rim * edge * edge * smoothstep(-.9, .7, above);`;
 export class RobotLook {
+  /** How strong the light on the edges is. */
+  readonly rim: { value: number };
   readonly geometry: BufferGeometry;
   readonly material: MeshStandardMaterial;
-  constructor() {
+  constructor(rim = 0) {
+    this.rim = { value: rim };
     const parts = partsOf(), paints = Object.values(PAINTS);
     this.geometry = joined(parts);
     parts.forEach(p => p.geometry.dispose());
@@ -118,6 +125,10 @@ export class RobotLook {
     const map = strip(paints.map(([color]) => [color >> 16, color >> 8 & 255, color & 255, 255])), rough = strip(paints.map(([, metal, r]) => [0, Math.round(r * 255), Math.round(metal * 255), 255]));
     map.colorSpace = SRGBColorSpace;
     this.material = new MeshStandardMaterial({ color: new Color(0xffffff), map, roughnessMap: rough, metalnessMap: rough, roughness: 1, metalness: 1 });
+    this.material.onBeforeCompile = shader => {
+      shader.uniforms.rim = this.rim;
+      shader.fragmentShader = 'uniform float rim;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', RIM);
+    };
   }
   /** A piece of the rail on the ceiling. Who asks for it disposes of its shape. */
   rail(track: Track): Mesh { const parts = railOf(track), rail = new Mesh(joined(parts), this.material); parts.forEach(p => p.geometry.dispose()); rail.castShadow = true; return rail; }
