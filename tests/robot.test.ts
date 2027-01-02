@@ -4,7 +4,7 @@ import { LYING, PLACES, SEATS, TABLE, TILE } from '../preview/seats';
 import { bend, HOLD } from '../src/robot/arm';
 import { clap, clapLength, cross, crossLength, glance, GLANCE, nod, NOD, GLAD, glad, rest, turn, WAITING, type Pose } from '../src/robot/motion';
 import { Rig } from '../src/robot/robot';
-import { ANCHOR, BACK, BONES, joined, LINK, OUTSIDE, partsOf, SHOULDER, SIDES, SUPPORT, type Side } from '../src/robot/shape';
+import { ANCHOR, BACK, BONES, COLLAR, joined, LINK, OUTSIDE, partsOf, SHOULDER, SIDES, SUPPORT, type Side } from '../src/robot/shape';
 import { gap, gapToBox, HEAD, rodsOf, type Rod } from './rods';
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z), rig = new Rig(), FRAME = 1 / 60, TURN = 6;
@@ -15,6 +15,11 @@ const MOTIONS: readonly (readonly [string, number, (t: number) => Pose])[] = [
   ['nod', NOD, t => nod(t)], ['glance left', GLANCE, t => glance(t, -1)], ['glance right', GLANCE, t => glance(t, 1)], ['glad', GLAD, t => glad(t)], ['cross', crossLength(1.8), t => cross(t)], ['clap', clapLength(4), t => clap(t, 4)],
   ...SIDES.map(side => [`turn ${side}`, TURN, (t: number) => turn(t, TURN, side, PLACES).pose] as const),
 ];
+/** Points on the edges of the support near its lower end. */
+const HOLDER = partsOf().filter(p => p.bone === 'support').flatMap(({ geometry }) => {
+  const p = geometry.getAttribute('position'), index = geometry.index, corner = (i: number) => new Vector3().fromBufferAttribute(p, index ? index.getX(i) : i);
+  return Array.from({ length: index?.count ?? p.count }, (_, i) => [corner(i), corner(i % 3 === 2 ? i - 2 : i + 1)] as const).flatMap(([a, b]) => [0, .25, .5, .75].map(s => a.clone().lerp(b, s)));
+}).filter(p => p.distanceTo(SUPPORT) < .7);
 const through = (length: number, each: (t: number) => void, step = FRAME) => { for (let t = 0; t <= length + step / 2; t += step) each(t); };
 const armOf = (side: Side) => rodsOf(rig, side);
 
@@ -68,6 +73,19 @@ describe.each(MOTIONS)('the motion %s', (_, length, pose) => {
   });
   it('keeps the head on its support', () => {
     through(length, t => { set(pose(t)); expect(at('body', BACK).distanceTo(at('support', SUPPORT))).toBeLessThan(1e-9); expect(at('support').distanceTo(ANCHOR)).toBeLessThan(1e-9); }, .1);
+  });
+  it('leaves the neck of the head free in the cup that holds it', () => {
+    let low = 9;
+    through(length, t => {
+      set(pose(t));
+      const into = rig.bones.support!.matrixWorld.clone().premultiply(rig.bones.body!.matrixWorld.clone().invert());
+      for (const p of HOLDER) {
+        const { x, y, z } = p.clone().applyMatrix4(into);
+        // Beside the neck, from just off the ball to the plate.
+        if (z > BACK.z + .2 && z < -1.17) low = Math.min(low, Math.hypot(x, y - BACK.y) - COLLAR);
+      }
+    }, .1);
+    expect(low).toBeGreaterThan(.01);
   });
   it('keeps the arms out of each other, the head, the support and the table', () => {
     const low = { arms: 9, head: 9, support: 9, table: 9 };

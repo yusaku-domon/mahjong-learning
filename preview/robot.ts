@@ -29,6 +29,7 @@ const VIEWS: Record<string, { label: string; at: readonly [number, number, numbe
   top: { label: '上', at: [0, 0, -1.7], yaw: 0, pitch: Math.PI / 2 - .001, size: [6.8, 5] },
   face: { label: '顔', at: [0, -.92, .1], yaw: 0, pitch: 0, size: [5.2, 3] },
   hand: { label: '手元', at: [2.976, -.25, 0], yaw: .5, pitch: .1, size: [1.5, 1.5] },
+  joint: { label: '支えの継ぎ目', at: [0, -.75, -1.7], yaw: Math.PI, pitch: .1, size: [2.4, 1.6] },
   cables: { label: 'ケーブル', at: [.05, -1.6, -.9], yaw: Math.PI, pitch: 0, size: [2.6, 1.7] },
 };
 const EYES: Record<string, { label: string; eyes: Partial<Eyes> | null; blink: number | null }> = {
