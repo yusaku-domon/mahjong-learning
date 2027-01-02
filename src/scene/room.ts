@@ -34,6 +34,7 @@ export class Room {
   private things: { dispose(): void }[] = [];
   private screen = document.createElement('canvas');
   private screenMap = new THREE.CanvasTexture(this.screen);
+  private console: THREE.MeshStandardMaterial;
   private bets: THREE.Mesh[];
   private keep<T extends { dispose(): void }>(x: T): T { this.things.push(x); return x; }
   private mirror: THREE.WebGLRenderTarget | null = null;
@@ -105,6 +106,7 @@ export class Room {
     this.screenMap.colorSpace = THREE.SRGBColorSpace; this.screenMap.anisotropy = 16; this.things.push(this.screenMap);
     const top = add(new THREE.PlaneGeometry(1.14, 1.14), standard({ color: 0x050706, emissive: 0xffffff, emissiveMap: this.screenMap, roughness: .2, envMapIntensity: .3, toneMapped: false }), 0, .117);
     top.rotation.x = -Math.PI / 2; top.castShadow = false;
+    this.console = top.material as THREE.MeshStandardMaterial;
     // A dim room: what the lamp does not reach stays quiet.
     const floor = add(new THREE.CircleGeometry(14, 48), standard({ color: 0x4a3a2e, roughness: .95 }), 0, -1.65);
     floor.rotation.x = -Math.PI / 2; floor.castShadow = false;
@@ -127,6 +129,11 @@ export class Room {
     this.mirror?.dispose();
     this.mirror = surroundings(this.renderer);
     this.scene.environment = this.mirror.texture;
+  }
+  /** The console is dark while nobody plays. Tells whether that is new. */
+  light(on: boolean): boolean {
+    const was = this.console.emissiveIntensity;
+    return (this.console.emissiveIntensity = Number(on)) !== was;
   }
   /** Writes the round, the tiles left, and each player's wind and points. */
   show(game: Game, dealing = false) {

@@ -20,9 +20,11 @@ function dome(ctx: CanvasRenderingContext2D, happy: number) {
   ctx.quadraticCurveTo(-120, 67 - 11 * happy, -123, 48);
   ctx.closePath();
 }
-function lines(ctx: CanvasRenderingContext2D, height: number) {
-  ctx.fillStyle = 'rgba(0,0,0,.19)';
-  for (let y = 0; y < height; y += 4) ctx.fillRect(0, y, W, 1);
+/** The lines of a screen. They are as far apart as four whole pixels: with a fraction they would not be equally dark, and make stripes when seen from the side. */
+function lines(ctx: CanvasRenderingContext2D) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = 'rgba(0,0,0,.16)';
+  for (let y = 0; y < ctx.canvas.height; y += 4) ctx.fillRect(0, y, ctx.canvas.width, 1);
 }
 function draw(ctx: CanvasRenderingContext2D, { happy, gaze, y, lid = 0, slant = 0, dots = 0, aside = 0 }: Eyes, blink: number) {
   ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
@@ -49,7 +51,7 @@ function draw(ctx: CanvasRenderingContext2D, { happy, gaze, y, lid = 0, slant = 
     ctx.beginPath(); ctx.arc(W / 2 + aside * EYE + (i - 1) * 62, 84, 15, 0, 7); ctx.fill();
     ctx.restore();
   }
-  lines(ctx, H);
+  lines(ctx);
 }
 /** Open is 1. Each robot blinks in its own time. */
 export function blinkAt(t: number, seat: number): number {
@@ -78,7 +80,7 @@ export class Screen {
     const width = Math.ceil(ctx.measureText(WORDS).width);
     strip.width = width; strip.height = BAND.height;
     ctx.font = font; ctx.fillStyle = '#82efff'; ctx.textBaseline = 'middle'; ctx.fillText(WORDS, 0, BAND.height / 2);
-    ctx.globalCompositeOperation = 'source-atop'; lines(ctx, BAND.height);
+    ctx.globalCompositeOperation = 'source-atop'; lines(ctx);
     this.strip = new CanvasTexture(strip);
     this.strip.colorSpace = SRGBColorSpace; this.strip.wrapS = RepeatWrapping; this.strip.minFilter = LinearFilter; this.strip.generateMipmaps = false;
     this.strip.repeat.x = W / width;

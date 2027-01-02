@@ -220,6 +220,7 @@ function render() {
   stage.classList.toggle('at-home', view === 'home');
   // The deal has its own time.
   if (scene) scene.pace = dealing === null ? pace() : 1;
+  if (scene) scene.playing = view === 'table';
   scene?.wait(view === 'table' && dealing === null && !panel && !score.open && !shout && (canAct || !!practice.claim));
   if (view === 'home') { write(panel ? `<div class="veil"></div>${panelPage(panel)}` : `<div class="veil"></div>${homePage(loadSession(), loadRecords(), fresh ? 'fresh' : addable)}`); return; }
   const indicators = doraIndicators(game).map(t => t.kind), best = advice(), auto = practice.autoWin || practice.quiet || practice.autoThrow;

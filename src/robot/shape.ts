@@ -44,7 +44,8 @@ export const SIDES: readonly Side[] = ['right', 'left'];
 export const BONES: readonly string[] = ['mount', 'support', 'fork', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];
 
 /** What a part is made of: color, metalness and roughness. */
-export const PAINTS = { black: [0x171a20, .65, .3], edge: [0x30353d, .65, .3], dark: [0x0b0e12, .35, .42], steel: [0x656c75, .8, .28], rubber: [0x171b20, .05, .8] } as const;
+/** `matte` is for what lies deep between other parts: a smooth metal there would mirror a light that cannot reach it. */
+export const PAINTS = { black: [0x171a20, .65, .3], edge: [0x30353d, .65, .3], matte: [0x30353d, .05, .85], dark: [0x0b0e12, .35, .42], steel: [0x656c75, .8, .28], rubber: [0x171b20, .05, .8] } as const;
 type Paint = keyof typeof PAINTS;
 /** A part hangs on one bone, or each of its points on its own (`bones`). */
 export type Part = Readonly<{ bone: string; bones?: readonly string[]; paint: Paint; geometry: BufferGeometry }>;
@@ -132,7 +133,7 @@ function head(k: Kit) {
   // The unit and the plates on it get smaller step by step, all around the middle of the fork.
   k.rounded(1.85, 1.26, .5, .09, 'edge', 0, BACK.y, -.59);
   k.rounded(1.65, 1.10, .09, .06, 'black', 0, BACK.y, -.88);
-  for (let i = 0; i < 6; i++) k.box(.07, .19, .38, 'edge', -.72 + i * .16, -.66, -.6);
+  for (let i = 0; i < 6; i++) k.box(.07, .19, .38, 'matte', -.72 + i * .16, -.66, -.6);
   for (const x of [-.73, .73]) for (const y of [-.44, .48]) k.rod(V(x, y, -.94), V(x, y, -.965), .045, 'steel');
   // Three cables, each from a plug on the back of the unit to a socket under it, one loop inside the other.
   k.rounded(.66, .13, .34, .03, 'black', .53, -.655, -.66);
@@ -148,7 +149,7 @@ function head(k: Kit) {
     for (const y of [-.89, .89]) for (const x of [1.18, 2.1]) k.screw(side * x, y, -.37);
   }
   k.rounded(1.22, .84, .12, .06, 'black', 0, BACK.y, -.98);
-  for (let i = 0; i < 8; i++) { for (const x of [-.72, .72]) k.box(.12, .025, .025, 'edge', x, -.33 + i * .1, -.94); k.box(.035, .16, .42, 'edge', -.665 + i * .19, .67, -.61); }
+  for (let i = 0; i < 8; i++) { for (const x of [-.72, .72]) k.box(.12, .025, .025, 'edge', x, -.33 + i * .1, -.94); k.box(.035, .16, .42, 'matte', -.665 + i * .19, .67, -.61); }
   // The plate with four bolts, and the short fork that the support holds.
   k.rounded(1.02, .68, .075, .045, 'black', 0, BACK.y, -1.14);
   for (const x of [-.38, .38]) for (const y of [-.24, .28]) {
@@ -183,12 +184,12 @@ function rail(k: Kit) {
     s.absarc(0, 0, outer, end, -Math.PI - end, true); s.absarc(0, 0, inner, -Math.PI - end, end, false);
     k.add(paint, new ExtrudeGeometry(s, { depth: d, bevelEnabled: false, steps: 1, curveSegments: 48 }).translate(0, BACK.y, z - d / 2));
   }, on = (r: number, a: number, z: number) => V(r * Math.cos(a), BACK.y + r * Math.sin(a), z);
-  ring(RAIL.r - .07, RAIL.r - .02, .17, 'edge', RAIL.z);
+  ring(RAIL.r - .07, RAIL.r - .02, .17, 'matte', RAIL.z);
   for (const side of [-1, 1]) ring(RAIL.r - .025, RAIL.r, .04, 'steel', RAIL.z + side * .065);
   // The teeth between the tracks, for the wheels that drive the shoulders.
   for (let i = 0; i <= 84; i++) { const a = end - (Math.PI + 2 * end) * i / 84, at = on(RAIL.r - .017, a, RAIL.z); k.add('dark', new BoxGeometry(.014, .022, .088), new Matrix4().compose(at, new Quaternion().setFromAxisAngle(V(0, 0, 1), a), V(1, 1, 1))); }
   // Stops at both ends, and the feet that hold the rail on the unit.
-  for (const a of [end, -Math.PI - end]) k.add('black', new BoxGeometry(.13, .05, .21), new Matrix4().compose(on(RAIL.r - .03, a, RAIL.z), new Quaternion().setFromAxisAngle(V(0, 0, 1), a), V(1, 1, 1)));
+  for (const a of [end, -Math.PI - end]) k.add('matte', new BoxGeometry(.13, .05, .21), new Matrix4().compose(on(RAIL.r - .03, a, RAIL.z), new Quaternion().setFromAxisAngle(V(0, 0, 1), a), V(1, 1, 1)));
   for (const side of [-1, 1]) for (const y of [.1, -.28]) {
     const x = Math.sqrt((RAIL.r - .05) ** 2 - (y - BACK.y) ** 2);
     k.rounded(x - .88, .09, .12, .02, 'black', side * (x + .88) / 2, y, RAIL.z);
