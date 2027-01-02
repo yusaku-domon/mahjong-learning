@@ -171,14 +171,16 @@ function mount(k: Kit) {
 /** The slanted arm between the bar and the head. It turns a little around its upper end: two plates on bolts, with a gas spring between them that carries the head. */
 function support(k: Kit) {
   k.bone = 'support';
-  const top = SUPPORT.clone().multiplyScalar(.19), low = SUPPORT.clone().multiplyScalar(.82), length = top.distanceTo(low), h = length / 2;
+  // The arm slants to the side only, so that its bolts, the foot and the link are all straight.
+  const top = V(.13, -.37, SUPPORT.z), low = SUPPORT.clone().add(V(0, .33, 0)), length = top.distanceTo(low), h = length / 2;
   // The turning foot under the bar, and the tongue that goes between the plates.
   k.rod(V(0, -.165, 0), V(0, -.215, 0), .165, 'edge', 32);
-  k.rounded(.24, .17, .17, .03, 'black', top.x * .6, -.265, 0);
+  k.rounded(.40, .045, .36, .02, 'black', .06, -.225, SUPPORT.z / 2);
+  k.rounded(.2, .15, .17, .02, 'black', top.x, -.30, top.z);
   k.rod(top.clone().add(V(0, 0, -.1)), top.clone().add(V(0, 0, .1)), .115, 'black', 24);
   // The link between the arm and the fork: it turns in the fork, and its tongue goes between the plates, which stay clear of the fork.
   k.rod(SUPPORT.clone().add(V(-.1, 0, 0)), SUPPORT.clone().add(V(.1, 0, 0)), .142, 'edge', 28);
-  k.rounded(.14, low.distanceTo(SUPPORT), .17, .02, 'black', 0, 0, 0, along(low, SUPPORT));
+  k.rounded(.2, .33, .17, .02, 'black', SUPPORT.x, (low.y + SUPPORT.y) / 2, SUPPORT.z);
   k.rod(low.clone().add(V(0, 0, -.1)), low.clone().add(V(0, 0, .1)), .115, 'black', 24);
   // From here on, +y is down the arm and -z is its back.
   k.frame.copy(along(top, low));
