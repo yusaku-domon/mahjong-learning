@@ -308,10 +308,12 @@ async function end(token: number) {
   if (done?.over) addRecord(entryOf(done, Date.now()));
   page = 0;
   if (result?.kind === 'win') {
-    for (const seat of payers(result)) scene?.lost(seat);
+    const sad = payers(result);
+    for (const seat of sad) scene?.lost(seat);
+    // The result hides the player across, so it comes later when someone hangs the head. Two wins take long enough.
     for (const { winner } of result.wins) {
       if (winner === 0) scene?.cheer(); else scene?.glad(winner);
-      await callOut(winner, result.from === null ? 'ツモ' : 'ロン', winner === 0 ? 2600 : 1300);
+      await callOut(winner, result.from === null ? 'ツモ' : 'ロン', winner === 0 ? 2600 : sad.length && result.wins.length === 1 ? 2000 : 1300);
       if (token !== run) return;
     }
   } else if (result) {
