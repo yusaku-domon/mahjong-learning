@@ -123,6 +123,18 @@ describe.each(MOTIONS)('the motion %s', (_, length, pose) => {
     for (const key of ['head', 'support', 'table'] as const) expect(low[key], key).toBeGreaterThan(.02);
   });
 });
+describe('a robot that only moves what is new', () => it('looks the same as one that does everything for the first time', () => {
+  // One thing after the other changes, and the rest stays.
+  const arms = ponder(2).arms, poses: Pose[] = [rest, { ...rest, arms: { ...rest.arms, right: arms.right } }, { ...rest, arms }, { ...rest, arms, pitch: .1 }, { ...rest, arms, pitch: .1, roll: .1 }, { ...rest, arms, ride: 1 }, { ...rest, arms, swing: .05 }, { ...rest, arms, yaw: .1 },
+    ...(['lift', 'side', 'reach', 'sway'] as const).map(key => ({ ...rest, arms, hang: { [key]: .1 } })), rest];
+  const one = new Rig(2 / 3);
+  for (const [n, pose] of poses.entries()) {
+    const fresh = new Rig(2 / 3);
+    for (const r of [one, fresh]) { r.pose(pose); r.root.updateMatrixWorld(true); }
+    for (const b of BONES) one.bones[b]!.matrixWorld.elements.forEach((e, i) => { if (Math.abs(e - fresh.bones[b]!.matrixWorld.elements[i]!) > 1e-9) expect.fail(`${b} in pose ${n}`); });
+    expect(one.reached).toEqual(fresh.reached);
+  }
+}));
 describe('what is done in the game', () => it.each([['ponder', PONDER, ponder], ['ready', READY, ready], ['lost', LOST, lost], ['glad', GLAD, glad], ['bored', BORED, bored], ['peer', PEER, peer]] as const)('moves the arms the same backward, so that it can be cut short: %s', (_, length, pose) => {
   for (let t = 0; t <= length / 2; t += .05) for (const side of SIDES) {
     const a = pose(t).arms[side], b = pose(length - t).arms[side];
@@ -197,8 +209,10 @@ describe('three robots', () => {
     }));
     let low = 9;
     // Far enough apart to need no closer look.
+    const ball = (all: readonly Rod[]) => { const middle = all.flatMap(([a, b]) => [a, b]).reduce((sum, p) => sum.add(p), V(0, 0, 0)).divideScalar(all.length * 2); return { all, middle, r: Math.max(...all.map(([a, b, r]) => Math.max(a.distanceTo(middle), b.distanceTo(middle)) + r)) }; };
+    const balls = rods.map(poses => poses.flatMap(pose => [pose.slice(0, 4), pose.slice(4, 8), pose.slice(8)].map(ball)));
     const clear = (x: Rod, y: Rod) => x[0].distanceTo(y[0]) - x[0].distanceTo(x[1]) - y[0].distanceTo(y[1]) - x[2] - y[2];
-    for (const [i, j] of [[0, 1], [0, 2], [1, 2]] as const) for (const a of rods[i]!) for (const b of rods[j]!) for (const x of a) for (const y of b) if (clear(x, y) < low) low = Math.min(low, gap(x, y));
+    for (const [i, j] of [[0, 1], [0, 2], [1, 2]] as const) for (const a of balls[i]!) for (const b of balls[j]!) if (a.middle.distanceTo(b.middle) - a.r - b.r < low) for (const x of a.all) for (const y of b.all) if (clear(x, y) < low) low = Math.min(low, gap(x, y));
     expect(low).toBeGreaterThan(0);
   });
 });

@@ -13,19 +13,26 @@ type Plug = Readonly<{ at: Vector3; to: Vector3 }>;
 export class Rig {
   readonly root = new Group();
   readonly bones: Readonly<Record<string, Bone>>;
+  /** Those of each arm, without the name of its side. */
+  private own: Readonly<Record<Side, Readonly<Record<string, Bone>>>>;
   /** Whether each hand is where the pose wants it. */
   readonly reached: Record<Side, boolean> = { right: true, left: true };
   /** `hand` is how large the hands are on the arms. */
   constructor(readonly hand = 1) {
     this.bones = Object.fromEntries(BONES.map(name => [name, Object.assign(new Bone(), { name })]));
-    for (const side of SIDES) for (const name of HAND) this.bones[`${side}.${name}`]!.scale.setScalar(hand);
+    const ownOf = (side: Side) => Object.fromEntries(BONES.filter(name => name.startsWith(side + '.')).map(name => [name.slice(side.length + 1), this.bones[name]!]));
+    this.own = { right: ownOf('right'), left: ownOf('left') };
+    for (const side of SIDES) for (const name of HAND) this.own[side][name]!.scale.setScalar(hand);
     for (const name of BONES) (name.includes('.') ? this.bones.body! : this.root).add(this.bones[name]!);
     this.pose(rest);
   }
   pose(pose: Pose): void {
     const { pitch, yaw, roll = 0, swing, hang = {}, ride = 0 } = pose, still = SUPPORT.clone().applyAxisAngle(UP, swing).add(ANCHOR), lean = hang.sway ?? 0, leans = new Quaternion().setFromAxisAngle(Z, lean);
     this.root.position.x = ride;
-    const foot = layHold(name => this.bones[name]!, still, hang, yaw);
+    // The support has many parts, and often only the hands move.
+    const laid = [swing, yaw, hang.lift ?? 0, hang.side ?? 0, hang.reach ?? 0, lean];
+    if (laid.some((n, i) => n !== this.laid[i])) { this.foot = layHold(name => this.bones[name]!, still, hang, yaw); this.laid = laid; }
+    const { foot } = this;
     // The back of the head stays in its fork. When all of it sways, the head hangs a little straighter.
     for (const [name, turn] of [['body', roll - .35 * lean], ['fork', 0]] as const) {
       const part = this.bones[name]!;
@@ -33,12 +40,21 @@ export class Rig {
       part.position.copy(foot).sub(BACK.clone().applyQuaternion(part.quaternion));
     }
     this.moved.copy(foot).sub(still);
-    for (const side of SIDES) this.arm(side, pose.arms[side]);
+    // An arm that stays as it is, on a head that does too, is there already.
+    const head = [pitch, roll, ...laid], same = head.every((n, i) => n === this.head[i]);
+    this.head = head;
+    for (const side of SIDES) if (!same || this.arms[side] !== pose.arms[side]) this.arm(side, this.arms[side] = pose.arms[side]);
   }
+  /** What the support was laid for, and where its end is since then. */
+  private laid: readonly number[] = [];
+  private foot = new Vector3();
+  /** How the head and the arms are now. */
+  private head: readonly number[] = [];
+  private arms: Partial<Record<Side, ArmPose>> = {};
   /** How far the support has moved the head. */
   private moved = new Vector3();
   private arm(side: Side, pose: ArmPose) {
-    const sign = side === 'right' ? 1 : -1, body = this.bones.body!, back = body.quaternion.clone().invert(), on = (name: string) => this.bones[`${side}.${name}`]!;
+    const sign = side === 'right' ? 1 : -1, body = this.bones.body!, back = body.quaternion.clone().invert(), own = this.own[side], on = (name: string) => own[name]!;
     const over = (v: Vector3) => new Vector3(v.x * sign, v.y, v.z);
     const { from, elbow, wrist, reached } = bend(over(over(pose.wrist).addScaledVector(this.moved, pose.along).sub(body.position).applyQuaternion(back)), pose.out, pose.slide);
     this.reached[side] = reached;

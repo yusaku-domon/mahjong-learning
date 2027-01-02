@@ -139,15 +139,17 @@ describe('the hands of the robots in the game', () => {
     expect(farthest).toBeLessThan(1);
   });
   it('never jump', () => {
-    const before = new Map<string, Vector3>();
+    const names = SIDES.flatMap(side => [`${side}.hand`, `${side}.elbow`, `${side}.pad0`]), before: Vector3[][] = [[], [], []];
     let most = 0;
-    play(12, (robots, { kind, seat }, _, u, now) => robots.players.forEach((p, i) => {
-      p.robot.group.updateMatrixWorld(true);
-      for (const name of SIDES.flatMap(side => [`${side}.hand`, `${side}.elbow`, `${side}.pad0`])) {
-        const at = p.robot.rig.bones[name]!.getWorldPosition(new Vector3()), was = before.get(i + name);
-        if (was) { const d = at.distanceTo(was); most = Math.max(most, d); expect(d, `${i + 1} ${name}, ${kind} ${seat} at ${u.toFixed(2)}, ${Math.round(now)}`).toBeLessThan(.1); }
-        before.set(i + name, at);
-      }
+    play(12, (robots, { kind, seat }, _, u, now) => robots.players.forEach(({ robot: { rig: { bones } } }, i) => {
+      // All of these hang on the head, so nothing else has to be brought up to date.
+      bones.body!.updateWorldMatrix(true, false);
+      names.forEach((name, n) => {
+        const at = bones[name]!.position.clone().applyMatrix4(bones.body!.matrixWorld), was = before[i]![n], d = was ? at.distanceTo(was) : 0;
+        if (!(d < .1)) expect.fail(`${d} ${i + 1} ${name}, ${kind} ${seat} at ${u.toFixed(2)}, ${Math.round(now)}`);
+        most = Math.max(most, d);
+        before[i]![n] = at;
+      });
     }), 1, 1, 1, FRAME / 16);
     expect(most).toBeGreaterThan(.01);
   }, 20_000);
