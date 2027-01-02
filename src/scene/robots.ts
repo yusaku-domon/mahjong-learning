@@ -19,8 +19,8 @@ const HALF = TILE.map(n => n / 2 / ROBOT.scale), BACK = 420;
 /** How high a wrist is that passes over the tiles on the table. */
 const high = (y: number) => (y - ROBOT.y) / ROBOT.scale;
 /** All three clap at once, so the hands rise close to the screen, away from the neighbors. */
-const { cross, clap } = gestures({ hand: ROBOT.hand, right: [high(1), 2.05], left: [high(.7), 1.8], up: 0, clap: { y: high(.75), out: 2.2, via: [new THREE.Vector3(2.85, .8, .3), new THREE.Vector3(1.1, high(1.6), 2)] } });
-const WAITING = waiting(cross);
+export const SEATED = gestures({ hand: ROBOT.hand, right: [high(1), 2.05], left: [high(.7), 1.8], up: 0, clap: { y: high(.75), out: 2.2, via: [new THREE.Vector3(2.85, .8, .3), new THREE.Vector3(1.1, high(1.6), 2)] } });
+const WAITING = waiting(SEATED.cross);
 const same = (a: ArmPose, b: ArmPose) => a === b || a.wrist.distanceTo(b.wrist) < 1e-5 && (['out', 'inward', 'forward', 'open', 'flat'] as const).every(key => Math.abs(a[key] - b[key]) < 1e-5);
 /** The height that the fingers keep over a place: a wall is two tiles high, also beside its last one. */
 function ledge({ x, z }: THREE.Vector3): number {
@@ -161,7 +161,7 @@ export class SeatRobots {
   get due(): number | null { const w = this.waits, next = w && WAITING[w.next]; return next ? w.began + next.from * 1000 : null; }
   /** Whether nothing but small gestures is to be seen. */
   idle(now: number) { return this.waits !== null && !this.players.some(p => p.busy(now)); }
-  cheer(times: number, pace: number, now: number) { this.wait(false, now); this.players.forEach((p, i) => p.act(t => clap(t, times), clapLength(times), now + i * 90, pace, true)); }
+  cheer(times: number, pace: number, now: number) { this.wait(false, now); this.players.forEach((p, i) => p.act(t => SEATED.clap(t, times), clapLength(times), now + i * 90, pace, true)); }
   glad(seat: Seat, now: number) { this.wait(false, now); this.of(seat)?.act(glad, GLAD, now); }
   /** Whether more is to come, and whether a new picture is needed. */
   update(now: number): { more: boolean; changed: boolean } {
