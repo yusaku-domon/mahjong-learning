@@ -67,12 +67,12 @@ class Kit {
     s.lineTo(a + r, b + h); s.quadraticCurveTo(a, b + h, a, b + h - r);
     s.lineTo(a, b + r); s.quadraticCurveTo(a, b, a + r, b);
     // Nobody sees how round a tiny corner is.
-    const fine = r > .02, g = new ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSegments: fine ? 2 : 1, steps: 1, bevelSize: Math.min(.025, r / 3), bevelThickness: Math.min(.025, d / 4), curveSegments: fine ? 5 : 2 });
+    const fine = r > .024, g = new ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSegments: fine ? 2 : 1, steps: 1, bevelSize: Math.min(.025, r / 3), bevelThickness: Math.min(.025, d / 4), curveSegments: fine ? 5 : 2 });
     this.add(paint, g.translate(x, y, z - d / 2), at);
   }
   rod(a: Vector3, b: Vector3, r: number, paint: Paint, round = 16) { this.add(paint, new CylinderGeometry(r, r, a.distanceTo(b), round), along(a, b)); }
   ball(r: number, paint: Paint, at = V(0, 0, 0), round = 24) { this.add(paint, new SphereGeometry(r, round, Math.round(round * .7)).translate(at.x, at.y, at.z)); }
-  cable(points: readonly Point[], r = .035) { this.add('rubber', new TubeGeometry(new CatmullRomCurve3(points.map(p => V(...p))), 28, r, 6, false)); }
+  cable(points: readonly Point[], r = .035, steps = 28) { this.add('rubber', new TubeGeometry(new CatmullRomCurve3(points.map(p => V(...p))), steps, r, 6, false)); }
   /** A cable that bends, `r` thick: a ring of points on each of its bones. */
   flexible(bones: readonly string[], r: number) {
     const sides = 7, points: number[] = [], normals: number[] = [], index: number[] = [];
@@ -89,7 +89,7 @@ class Kit {
   /** A hexagon bolt on its washer, at `at` and sticking out toward `out`. */
   bolt(at: Vector3, out: Vector3, r: number) {
     const to = (d: number) => at.clone().addScaledVector(out, d * r);
-    this.rod(at, to(.25), r * 1.5, 'edge', 24); this.rod(to(.25), to(.9), r, 'steel', 6); this.rod(to(.9), to(.92), r * .5, 'dark', 6);
+    this.rod(at, to(.25), r * 1.5, 'edge', r > .033 ? 24 : 14); this.rod(to(.25), to(.9), r, 'steel', 6); this.rod(to(.9), to(.92), r * .5, 'dark', 6);
   }
   /** A ring that holds a cable which runs along `way`. */
   clip(at: Vector3, way: Vector3, r: number) { this.add('edge', new TorusGeometry(r + .012, .014, 6, 16), new Matrix4().compose(at, new Quaternion().setFromUnitVectors(V(0, 0, 1), way), V(1, 1, 1))); }
@@ -180,14 +180,44 @@ function rail(k: Kit) {
   }
   for (const x of [-.3, .3]) { const y = BACK.y - Math.sqrt((RAIL.r - .05) ** 2 - x * x); k.rounded(.1, -.58 - y, .09, .02, 'black', x, (y - .58) / 2, RAIL.z + .03); }
 }
-/** What hangs from the ceiling and stays: a short rail, the pole, and the bar that holds the support. */
+/** Where the pole is, and so the rail above it. */
+const POLE = { x: .65 + ASIDE, z: -.8 } as const;
+/** The rail on the ceiling, `length` long. It is no part of a robot: the carriages of the robots run on its lower flange, and get their power from the two strips below. */
+function beam(k: Kit, length: number) {
+  const { x, z } = POLE;
+  k.box(length, .04, .34, 'edge', x, 3.76, z);
+  k.box(length, .215, .05, 'edge', x, 3.6325, z);
+  k.box(length, .035, .34, 'edge', x, 3.5075, z);
+  for (const side of [-1, 1]) {
+    k.box(length, .01, .022, 'steel', x, 3.485, z + side * .05);
+    k.box(.04, .34, .38, 'black', x + side * length / 2, 3.64, z);
+  }
+  const plates = Math.max(2, Math.round(length / 1.4));
+  for (let i = 0; i < plates; i++) k.box(.18, .05, .46, 'black', x + length * ((i + .5) / plates - .5), 3.805, z);
+}
+/** What runs on the rail: the carriage, the pole below it, and the bar that holds the support. */
 function mount(k: Kit) {
   k.bone = 'mount';
-  const pole = .65 + ASIDE;
-  k.box(2.2, .10, .28, 'edge', pole, 3.48, -.8);
-  for (const dx of [-.55, .55]) k.box(.09, .15, .34, 'black', pole + dx, 3.45, -.8);
-  k.rod(V(pole, 2.35 + LOW, -.8), V(pole, 3.36, -.8), .15, 'black');
-  k.rod(V(pole, 3.32, -.8), V(pole, 3.43, -.8), .43, 'edge', 28);
+  const { x: pole, z: deep } = POLE;
+  k.rounded(.92, .07, .76, .03, 'black', pole, 3.395, deep);
+  k.box(.2, .048, .17, 'dark', pole, 3.454, deep);
+  for (const side of [-1, 1]) {
+    k.rounded(.86, .3, .035, .05, 'black', pole, 3.57, deep + side * .235);
+    for (const x of [-.28, .28]) {
+      const at = (z: number) => V(pole + x, 3.595, deep + side * z);
+      k.rod(at(.07), at(.16), .07, 'steel', 20); k.rod(at(.16), at(.22), .03, 'edge', 12);
+      k.bolt(at(.2575), V(0, 0, side), .036);
+    }
+  }
+  // The motor that drives the wheels.
+  for (const [a, b, r, paint] of [[.25, .3, .1, 'edge'], [.3, .5, .08, 'black'], [.5, .525, .066, 'edge']] as const) k.rod(V(pole, 3.58, deep - a), V(pole, 3.58, deep - b), r, paint, 24);
+  // The ring under the carriage, and the pole.
+  k.rod(V(pole, 3.3, deep), V(pole, 3.365, deep), .24, 'edge', 32);
+  for (const turned of [1, 3, 5, 7]) k.bolt(V(pole + .2 * Math.cos(turned * Math.PI / 4), 3.3, deep + .2 * Math.sin(turned * Math.PI / 4)), V(0, -1, 0), .024);
+  k.rod(V(pole, 2.35 + LOW, deep), V(pole, 3.32, deep), .15, 'black', 28);
+  // The straps that hold the cable on the pole.
+  for (const y of [2.72, 2.02]) { k.rod(V(pole, y - .03, deep), V(pole, y + .03, deep), .158, 'edge', 28); k.clip(V(pole, y, -1), UP, .038); }
+  k.plug(V(pole, 3.35, -1.115), V(0, -1, 0), .038);
   k.frame.makeTranslation(ASIDE, LOW, 0);
   k.rod(V(.65, 2.23, -.8), V(.65, 2.42, -.8), .21, 'edge');
   k.rounded(.34, .38, .34, .07, 'black', -.88, 2.23, -1.65);
@@ -195,16 +225,14 @@ function mount(k: Kit) {
   k.rod(V(-.88, 2.0, -1.65), V(-.88, 2.1, -1.65), .185, 'black', 32);
   k.rod(V(-.88, 1.985, -1.65), V(-.88, 2.0, -1.65), .17, 'steel', 32);
   k.bolt(V(-.88, 2.44, -1.65), UP, .07);
-  // The cable comes out of the pole, lies under the bar and comes up behind the block.
-  k.rod(V(.65, 2.52, -.93), V(.64, 2.52, -.985), .06, 'steel');
+  // The power comes from the carriage: the cable goes straight down the pole, lies under the bar and comes up behind the block.
   const turn = Math.atan2(.85, 1.53), under = (x: number) => V(-.115 + x * Math.cos(turn), 2.01, -1.225 + x * Math.sin(turn)).add(V(Math.sin(turn), 0, -Math.cos(turn)).multiplyScalar(.09));
   const beneath = (x: number): Point => { const p = under(x); return [p.x, p.y, p.z]; };
-  k.cable([[.65, 2.52, -.92], [.62, 2.51, -1.08], [.46, 2.34, -1.22], [.41, 2.1, -1.21], beneath(.28), beneath(0), beneath(-.42), [-.76, 2.0, -1.88], [-.95, 2.04, -1.92], [-.99, 2.15, -1.85]], .038);
+  k.cable([...([[3.35, -1.115], [3.22, -1.11], [3.06, -1.03], [2.9, -1], [2.3, -1], [1.7, -1], [1.36, -1]] as const).map(([y, z]): Point => [.65, y - LOW, z]), [.62, 2.51, -1.08], [.46, 2.34, -1.22], [.41, 2.1, -1.21], beneath(.28), beneath(0), beneath(-.42), [-.76, 2.0, -1.88], [-.95, 2.04, -1.92], [-.99, 2.15, -1.85]], .038, 64);
   for (const x of [.22, -.09, -.4]) k.clip(under(x), V(Math.cos(turn), 0, Math.sin(turn)), .038);
   // The clamp around the pole, with its two bolts.
   for (const y of [2.27, 2.38]) k.bolt(V(.65, y, -.59), V(0, 0, 1), .03);
   k.box(.012, .2, .02, 'dark', .65, 2.325, -.592);
-  for (const turned of [1, 3, 5, 7]) k.bolt(V(.65 + .31 * Math.cos(turned * Math.PI / 4), 4.67, -.8 + .31 * Math.sin(turned * Math.PI / 4)), V(0, -1, 0), .04);
   for (const [x, y, z] of [[.65, 2.27, -.8], [-.88, 2.22, -1.65]] as const) {
     k.rod(V(x, y, z - .13), V(x, y, z + .13), .105, 'edge');
     k.rod(V(x, y, z + .13), V(x, y, z + .15), .053, 'steel');
@@ -299,7 +327,7 @@ function arm(k: Kit, side: Side) {
   }
   // A turned bowl, the ring that keeps the ball in it, with its screws, and a seal. All stay below the middle of the ball, as the arm leans over by 68 degrees.
   const { r, z } = SOCKET, out = new Matrix4().compose(V(r, 0, z), new Quaternion().setFromUnitVectors(UP, V(1, 0, 0)), V(1, 1, 1));
-  const turned = (paint: Paint, profile: readonly (readonly [number, number])[]) => k.add(paint, new LatheGeometry(profile.map(([x, y]) => new Vector2(x, y)), 40), out);
+  const turned = (paint: Paint, profile: readonly (readonly [number, number])[]) => k.add(paint, new LatheGeometry(profile.map(([x, y]) => new Vector2(x, y)), 32), out);
   turned('black', [[0, -.25], [.178, -.25], [.18, -.248], [.18, -.216], [.184, -.212], [.205, -.2], [.229, -.155], [.243, -.105], [.244, -.092], [.235, -.088], [.235, -.07]]);
   turned('edge', [[.234, -.076], [.253, -.076], [.256, -.073], [.256, -.017], [.25, -.011], [.215, -.011], [.212, -.014]]);
   turned('rubber', [[.217, -.014], [.215, -.007], [.211, -.004], [.205, -.005]]);
@@ -364,6 +392,7 @@ function arm(k: Kit, side: Side) {
     for (const y of [-.026, 0, .026]) k.box(wide - .016, .005, .004, 'dark', 0, y, inner * (PAD - .0012));
   });
 }
+export function railOf(length: number): Part[] { const k = new Kit(); k.bone = 'mount'; beam(k, length); return k.parts; }
 export function partsOf(): Part[] {
   const k = new Kit();
   head(k); mount(k); support(k); SIDES.forEach(side => arm(k, side));

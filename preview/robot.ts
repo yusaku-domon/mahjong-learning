@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { clap, clapLength, cross, crossLength, glad, GLAD, glance, GLANCE, nod, NOD, rest, slide, SLIDE, turn, wrist, WRIST, type Eyes, type Pose } from '../src/robot/motion';
+import { clap, clapLength, cross, crossLength, glad, GLAD, glance, GLANCE, nod, NOD, rest, ride, RIDE, slide, SLIDE, turn, wrist, WRIST, type Eyes, type Pose } from '../src/robot/motion';
 import { Robot, RobotLook } from '../src/robot/robot';
 import { blinkAt, Screen } from '../src/robot/screen';
 import { SEATED } from '../src/scene/robots';
@@ -23,6 +23,7 @@ const MOVES: Record<string, { label: string; length: number; at?: (t: number, g:
   cross: { label: '腕組み', length: crossLength(1.8), at: (t, g) => g.cross(t) },
   wrist: { label: '手首を回す', length: WRIST, at: t => wrist(t) },
   slide: { label: '肩のスライド', length: SLIDE, at: t => slide(t) },
+  ride: { label: '天井を移動', length: RIDE, at: t => ride(t) },
   turn: { label: '牌を取る', length: TURN, at: t => turn(t, TURN, 'right', PLACES).pose },
   carry: { label: 'カードを運ぶ', length: CARRY_LENGTH, cards: carryCard },
   fan: { label: '扇形に持つ', length: FAN_LENGTH, cards: fan },
@@ -43,6 +44,7 @@ const VIEWS: Record<string, { label: string; at: readonly [number, number, numbe
   wrist: { label: '手首', at: [1.7, -1.05, 2.1], yaw: .5, pitch: .1, size: [1.7, 1.5] },
   cards: { label: 'カード', at: [0, -1.95, 2], yaw: .35, pitch: .42, size: [5.6, 3.4] },
   rail: { label: '肩のレール', at: [0, -1.25, -.7], yaw: Math.PI, pitch: -.1, size: [4.2, 2.6] },
+  ceiling: { label: '天井の台車', at: [.83, 3.2, -.8], yaw: .6, pitch: -.2, size: [3, 1.8] },
   support: { label: '支持アーム', at: [-.05, .05, -1.5], yaw: Math.PI, pitch: .05, size: [3.4, 3] },
   joint: { label: '支えの継ぎ目', at: [0, -.75, -1.7], yaw: Math.PI, pitch: .1, size: [2.4, 1.6] },
   cables: { label: 'ケーブル', at: [.05, -1.6, -.9], yaw: Math.PI, pitch: 0, size: [2.6, 1.7] },
@@ -77,7 +79,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 world.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture;
 world.environmentIntensity = 1.6;
 for (const [x, y, z, strength] of [[3, 6, 5, 2.4], [-5, 3, 2, 1.2], [0, 4, -6, 2.4]] as const) { const l = new THREE.DirectionalLight(0xffffff, strength); l.position.set(x, y, z); world.add(l); }
-const look = new RobotLook(), robots = { game: new Robot(look, new Screen(), HANDS.game.size), full: new Robot(look, new Screen(), HANDS.full.size) };
+const look = new RobotLook(), robots = { game: new Robot(look, new Screen(), HANDS.game.size, 7), full: new Robot(look, new Screen(), HANDS.full.size, 7) };
 world.add(robots.game.group, robots.full.group);
 const cards = new Cards();
 world.add(cards.group);

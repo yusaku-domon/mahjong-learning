@@ -1,8 +1,8 @@
-import { Bone, Color, CubicBezierCurve3, DataTexture, Euler, Group, Matrix4, MeshStandardMaterial, NearestFilter, Quaternion, Skeleton, SkinnedMesh, Sphere, SRGBColorSpace, Vector3, type BufferGeometry } from 'three';
+import { Bone, Color, CubicBezierCurve3, DataTexture, Euler, Group, Matrix4, Mesh, MeshStandardMaterial, NearestFilter, Quaternion, Skeleton, SkinnedMesh, Sphere, SRGBColorSpace, Vector3, type BufferGeometry } from 'three';
 import { bend, finger, PALM } from './arm';
 import { rest, type ArmPose, type Pose } from './motion';
 import type { Screen } from './screen';
-import { ANCHOR, BACK, BONES, CUP, ELBOW_CABLE, FINGERS, HAND, joined, PAINTS, partsOf, PLUGS, shoulderAt, SIDES, slideAngle, SUPPORT, WRIST_CABLE, type Side } from './shape';
+import { ANCHOR, BACK, BONES, CUP, ELBOW_CABLE, FINGERS, HAND, joined, PAINTS, partsOf, PLUGS, railOf, shoulderAt, SIDES, slideAngle, SUPPORT, WRIST_CABLE, type Side } from './shape';
 
 const UP = new Vector3(0, 1, 0), X = new Vector3(1, 0, 0), Z = new Vector3(0, 0, 1);
 
@@ -23,6 +23,7 @@ export class Rig {
   pose(pose: Pose): void {
     const support = this.bones.support!, body = this.bones.body!;
     support.position.copy(ANCHOR);
+    this.root.position.x = pose.ride ?? 0;
     support.quaternion.setFromAxisAngle(UP, pose.swing);
     body.quaternion.setFromEuler(new Euler(pose.pitch, pose.yaw, 0, 'YXZ'));
     // The back of the head stays on the end of the support.
@@ -117,21 +118,25 @@ export class RobotLook {
     map.colorSpace = SRGBColorSpace;
     this.material = new MeshStandardMaterial({ color: new Color(0xffffff), map, roughnessMap: rough, metalnessMap: rough, roughness: 1, metalness: 1 });
   }
+  /** A piece of the rail on the ceiling. Who asks for it disposes of its shape. */
+  rail(length: number): Mesh { const parts = railOf(length), rail = new Mesh(joined(parts), this.material); parts.forEach(p => p.geometry.dispose()); rail.castShadow = true; return rail; }
   dispose() { this.geometry.dispose(); this.material.map?.dispose(); this.material.roughnessMap?.dispose(); this.material.dispose(); }
 }
 export class Robot {
   readonly group = new Group();
   readonly rig: Rig;
   private skin: SkinnedMesh;
-  constructor(look: RobotLook, readonly screen: Screen, hand = 1) {
+  private rail: Mesh;
+  constructor(look: RobotLook, readonly screen: Screen, hand = 1, rail = 2.2) {
     this.rig = new Rig(hand);
     this.skin = new SkinnedMesh(look.geometry, look.material);
     // The parts are kept in the space of their bones already.
     this.skin.bind(new Skeleton(BONES.map(b => this.rig.bones[b]!), BONES.map(() => new Matrix4())), new Matrix4());
-    this.skin.boundingSphere = new Sphere(new Vector3(0, 0, .5), 6);
+    this.skin.boundingSphere = new Sphere(new Vector3(0, 0, .5), 7.5);
     this.skin.castShadow = true;
     this.rig.bones.body!.add(screen.group);
-    this.group.add(this.rig.root, this.skin);
+    this.rail = look.rail(rail);
+    this.group.add(this.rig.root, this.skin, this.rail);
   }
-  dispose() { this.skin.skeleton.dispose(); this.screen.dispose(); }
+  dispose() { this.skin.skeleton.dispose(); this.rail.geometry.dispose(); this.screen.dispose(); }
 }

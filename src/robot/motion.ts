@@ -24,7 +24,8 @@ export type ArmPose = Readonly<{
   slide: number;
 }>;
 export type Eyes = Readonly<{ happy: number; gaze: number; y: number }>;
-export type Pose = Readonly<{ pitch: number; yaw: number; swing: number; arms: Readonly<Record<Side, ArmPose>>; eyes: Eyes }>;
+/** `ride` is how far the robot has gone along the rail on the ceiling. */
+export type Pose = Readonly<{ pitch: number; yaw: number; swing: number; ride?: number; arms: Readonly<Record<Side, ArmPose>>; eyes: Eyes }>;
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
 export const clamp = (v: number) => Math.max(0, Math.min(1, v));
@@ -152,6 +153,12 @@ export const SLIDE = 3.4;
 export function slide(t: number): Pose {
   const arm = { ...REST, slide: ease(t / 1.3) * (1 - ease((t - SLIDE + 1.3) / 1.3)) };
   return { ...rest, arms: both(() => arm) };
+}
+/** Rides along the rail on the ceiling to both sides, looks where it goes, and lags behind a little. */
+export const RIDE = 7.4;
+export function ride(t: number): Pose {
+  const at = (s: number) => 1.5 * (ease(s / 1.9) - 2 * ease((s - 2.2) / 2.9) + ease((s - 5.4) / 1.9)), fast = (at(t) - at(t - .1)) / .1;
+  return { ...rest, ride: at(t), swing: -.045 * fast, yaw: .05 * fast, eyes: { ...CALM, gaze: 16 * fast } };
 }
 /** Holds a hand before the screen, turns it both ways, and bends the wrist. */
 export const WRIST = 5.6;
