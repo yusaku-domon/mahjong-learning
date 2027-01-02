@@ -2,7 +2,7 @@ import { Bone, Color, DataTexture, Euler, Group, Matrix4, MeshStandardMaterial, 
 import { bend, finger, PALM } from './arm';
 import { rest, type ArmPose, type Pose } from './motion';
 import type { Screen } from './screen';
-import { ANCHOR, BACK, BONES, FINGERS, HAND, joined, OUTSIDE, PAINTS, partsOf, SIDES, SUPPORT, type Side } from './shape';
+import { ANCHOR, BACK, BONES, FINGERS, HAND, joined, outsideAt, PAINTS, partsOf, shoulderAt, SIDES, slideAngle, SUPPORT, type Side } from './shape';
 
 const UP = new Vector3(0, 1, 0), LOWER = new Vector3(0, -.08, -.04), X = new Vector3(1, 0, 0), Z = new Vector3(0, 0, 1);
 
@@ -31,9 +31,15 @@ export class Rig {
   private arm(side: Side, pose: ArmPose) {
     const sign = side === 'right' ? 1 : -1, body = this.bones.body!, back = body.quaternion.clone().invert(), on = (name: string) => this.bones[`${side}.${name}`]!;
     const over = (v: Vector3) => new Vector3(v.x * sign, v.y, v.z);
-    const { elbow, wrist, reached } = bend(over(over(pose.wrist).sub(body.position).applyQuaternion(back)), pose.out);
+    const { elbow, wrist, reached } = bend(over(over(pose.wrist).sub(body.position).applyQuaternion(back)), pose.out, pose.slide);
     this.reached[side] = reached;
-    const nodes = [OUTSIDE, elbow, wrist].map(over);
+    const angle = slideAngle(pose.slide);
+    on('slide').position.set(0, BACK.y, 0);
+    on('slide').quaternion.setFromAxisAngle(Z, side === 'right' ? angle : Math.PI - angle);
+    const start = over(shoulderAt(pose.slide)), end = over(outsideAt(pose.slide));
+    on('first').position.copy(start); on('rod').position.copy(end);
+    for (const name of ['first', 'rod']) on(name).quaternion.setFromUnitVectors(UP, end.clone().sub(start).normalize());
+    const nodes = [outsideAt(pose.slide), elbow, wrist].map(over);
     const lay = (bone: Bone, a: Vector3, b: Vector3) => { bone.position.copy(a).add(b).multiplyScalar(.5); bone.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); };
     lay(on('upper'), nodes[0]!, nodes[1]!); lay(on('fore'), nodes[1]!, nodes[2]!);
     lay(on('wire1'), nodes[0]!.clone().add(LOWER), nodes[1]!.clone().add(LOWER)); lay(on('wire2'), nodes[1]!.clone().add(LOWER), nodes[2]!.clone().add(LOWER));

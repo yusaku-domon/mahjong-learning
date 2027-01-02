@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Seat } from '../core/game';
-import { gripFor, HOLD, within } from '../robot/arm';
+import { gripFor, HOLD, within, workSlide } from '../robot/arm';
 import { clapLength, gestures, glad, GLAD, over as across, rest, waiting, type ArmPose, type Eyes, type Pose } from '../robot/motion';
 import { Robot, RobotLook } from '../robot/robot';
 import { blinkAt, Screen } from '../robot/screen';
@@ -21,7 +21,7 @@ const high = (y: number) => (y - ROBOT.y) / ROBOT.scale;
 /** All three clap at once, so the hands rise close to the screen, away from the neighbors. */
 export const SEATED = gestures({ hand: ROBOT.hand, right: [high(1), 2.05], left: [high(.7), 1.8], up: 0, clap: { y: high(.75), out: 2.2, via: [new THREE.Vector3(2.85, .8, .3), new THREE.Vector3(1.1, high(1.6), 2)] } });
 const WAITING = waiting(SEATED.cross);
-const same = (a: ArmPose, b: ArmPose) => a === b || a.wrist.distanceTo(b.wrist) < 1e-5 && (['out', 'inward', 'forward', 'open', 'flat'] as const).every(key => Math.abs(a[key] - b[key]) < 1e-5);
+const same = (a: ArmPose, b: ArmPose) => a === b || a.wrist.distanceTo(b.wrist) < 1e-5 && (['out', 'inward', 'forward', 'open', 'flat', 'slide'] as const).every(key => Math.abs(a[key] - b[key]) < 1e-5);
 /** The height that the fingers keep over a place: a wall is two tiles high, also beside its last one. */
 function ledge({ x, z }: THREE.Vector3): number {
   const off = Math.abs(Math.max(Math.abs(x), Math.abs(z)) - WALL.z);
@@ -70,11 +70,11 @@ class Player {
     });
     const middle = all.reduce((sum, { at }) => sum.add(at), new THREE.Vector3()).divideScalar(all.length), deep = Math.max(...all.map(({ at, deep }) => Math.abs(at.z - middle.z) + deep)), top = Math.max(...all.map(({ at, high }) => at.y + high), ...load.map(({ position }) => (ledge(position) - ROBOT.y) / ROBOT.scale));
     // While all are dealt tiles, several at a time, each hand keeps to its side. A tile is held by its upper edge, as the tiles beside it leave no room for fingers.
-    const { x, z } = load.length > 1 ? ownSide(middle) : middle, wanted = new THREE.Vector3(x * (side === 'right' ? 1 : -1), top + HOLD * ROBOT.hand, z), out = Math.max(1.6, Math.min(2.8, wanted.x + 2.55)), nearest = within(wanted, out), away = nearest.distanceTo(wanted);
+    const { x, z } = load.length > 1 ? ownSide(middle) : middle, wanted = new THREE.Vector3(x * (side === 'right' ? 1 : -1), top + HOLD * ROBOT.hand, z), out = Math.max(1.6, Math.min(2.8, wanted.x + 2.55)), slide = workSlide(wanted, out), nearest = within(wanted, out, slide), away = nearest.distanceTo(wanted);
     // A hand that does not get there stays above what lies on the table.
-    const wrist = away ? within(nearest.add(new THREE.Vector3(0, Math.min(.5, away * .7), 0)), out) : nearest;
+    const wrist = away ? within(nearest.add(new THREE.Vector3(0, Math.min(.5, away * .7), 0)), out, slide) : nearest;
     // A tile that is too far away comes to the hand, or is tossed the rest of the way.
-    return { pose: { wrist, out, inward: 0, forward: 0, open: gripFor(deep / ROBOT.hand + .1 * Math.min(1, away / .3)), flat: 0 }, away, x: middle.x };
+    return { pose: { wrist, out, inward: 0, forward: 0, open: gripFor(deep / ROBOT.hand + .1 * Math.min(1, away / .3)), flat: 0, slide }, away, x: middle.x };
   }
   /** Lets a hand go for tiles, and then follow them. */
   take(load: readonly THREE.Object3D[], to: readonly Placed[], now: number, lasts: number) {
@@ -111,7 +111,7 @@ class Player {
     let more = this.gesture !== null, changed = false;
     for (const side of SIDES) {
       const arm = this.arms[side], sign = side === 'right' ? 1 : -1, s = arm.lasts ? Math.min(1, (now - arm.began) / arm.lasts) : 1, held = arm.load && this.grasp(arm.load, side), to = held?.pose ?? pose.arms[side];
-      const between = s < 1 ? across(arm.from, to, s, held !== null) : null, next = between ? { ...between, wrist: within(between.wrist, between.out) } : to;
+      const between = s < 1 ? across(arm.from, to, s, held !== null) : null, next = between ? { ...between, wrist: within(between.wrist, between.out, between.slide) } : to;
       changed ||= !same(next, arm.shown);
       arm.shown = next;
       more ||= s < 1 || held !== null;

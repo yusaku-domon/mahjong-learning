@@ -7,19 +7,27 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * The middle of the screen is at x = 0, and the robot looks along +z.
  */
 export const PAD = .05, LINK = 2.9, FINGER = { upper: .34, lower: .29 } as const;
-export const SHOULDER = new Vector3(1.10, -.18, -.72), OUTSIDE = new Vector3(2.9, -.64, -.8);
 /** The hinge at the top of the lower support, where the support ends, and that end as the body sees it. */
 const ASIDE = .176, LOW = -1.35;
 export const ANCHOR = new Vector3(-.88 + ASIDE, 2.15 + LOW, -1.65), SUPPORT = new Vector3(.704, -1.704, -.16), BACK = new Vector3(0, .02, -1.85);
 /** The cables under the unit behind the screen: where each leaves it, where it goes back in, and how low it hangs. */
-const LEADS = [{ from: -.06, to: .33, low: -.94 }, { from: -.29, to: .53, low: -1.03 }, { from: -.52, to: .73, low: -1.12 }] as const;
+const LEADS = [{ from: -.06, to: .33, low: -.89 }, { from: -.29, to: .53, low: -.95 }, { from: -.52, to: .73, low: -1.01 }] as const;
+/** The shoulders slide on a rail around the unit behind the screen, from its side (0) to below it (1). Seen from the head, for the right arm. */
+const RAIL = { r: 1.22, z: -.56, from: -.1403, to: -1.2 } as const, SOCKET = { r: 1.43, z: -.66 } as const;
+export const slideAngle = (slide: number) => RAIL.from + (RAIL.to - RAIL.from) * slide;
+export const shoulderAt = (slide: number) => { const a = slideAngle(slide); return new Vector3(SOCKET.r * Math.cos(a), BACK.y + SOCKET.r * Math.sin(a), SOCKET.z); };
+export const SHOULDER = shoulderAt(0), OUTSIDE = new Vector3(2.9, -.64, -.8);
+/** Where the first link ends. It gets longer as the shoulder goes down, so that the arm always stays beside the screen. */
+export const outsideAt = (slide: number) => new Vector3(OUTSIDE.x, OUTSIDE.y - .91 * slide, OUTSIDE.z);
+/** The tube of the first link, and the rod that slides in it, each from its own end. */
+const TUBE = 1.36, ROD = 1.34;
 /** The roots of the fingers on the hand, and to which side of a tile each goes. */
 export const FINGERS = [{ x: -.105, side: 1 }, { x: .105, side: 1 }, { x: 0, side: -1 }] as const;
 export const fingerRoot = ({ x, side }: typeof FINGERS[number]): Vector3 => new Vector3(x, -.055, side * .1);
 
 /** What a hand is made of. */
 export const HAND = ['hand', ...FINGERS.flatMap((_, i) => [`upper${i}`, `lower${i}`, `joint${i}`, `pad${i}`])] as const;
-const ARM = ['upper', 'fore', 'elbow', 'wrist', 'wire1', 'wire2', ...HAND] as const;
+const ARM = ['slide', 'first', 'rod', 'upper', 'fore', 'elbow', 'wrist', 'wire1', 'wire2', ...HAND] as const;
 export type Side = 'right' | 'left';
 export const SIDES: readonly Side[] = ['right', 'left'];
 export const BONES: readonly string[] = ['mount', 'support', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];
@@ -58,7 +66,7 @@ class Kit {
     this.rod(at, to(.25), r * 1.5, 'edge', 24); this.rod(to(.25), to(.9), r, 'steel', 6); this.rod(to(.9), to(.92), r * .5, 'dark', 6);
   }
   /** A ring that holds a cable which runs along `way`. */
-  clip(at: Vector3, way: Vector3, r: number) { this.add('edge', new TorusGeometry(r + .012, .014, 8, 20), new Matrix4().compose(at, new Quaternion().setFromUnitVectors(V(0, 0, 1), way), V(1, 1, 1))); }
+  clip(at: Vector3, way: Vector3, r: number) { this.add('edge', new TorusGeometry(r + .012, .014, 6, 16), new Matrix4().compose(at, new Quaternion().setFromUnitVectors(V(0, 0, 1), way), V(1, 1, 1))); }
   /** A flat bar with round ends, upright, `r` around the middle of each end. */
   strap(length: number, r: number, d: number, paint: Paint, z: number) {
     const s = new Shape();
@@ -91,11 +99,6 @@ function head(k: Kit) {
     k.rounded(1.18, 1.94, .035, .07, 'black', side * 1.64, 0, -.342);
     for (let i = 0; i < 7; i++) k.rounded(.89, .028, .018, .012, 'edge', side * 1.64, -.72 + i * .24, -.374);
     for (const y of [-.89, .89]) for (const x of [1.18, 2.1]) k.screw(side * x, y, -.37);
-    // The socket of the shoulder opens away from the unit behind the screen.
-    k.rod(V(side * .85, -.18, -.72), V(side * .98, -.18, -.72), .18, 'black');
-    const at = (turn: Quaternion) => new Matrix4().compose(V(side * 1.10, -.18, -.72), turn, V(1, 1, 1));
-    k.add('black', new SphereGeometry(.2475, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2), at(new Quaternion().setFromUnitVectors(UP, V(-side, 0, 0))));
-    k.add('edge', new TorusGeometry(.2385, .0135, 8, 32), at(new Quaternion().setFromAxisAngle(UP, Math.PI / 2)));
   }
   k.rounded(1.22, .84, .12, .06, 'black', 0, BACK.y, -.98);
   for (let i = 0; i < 8; i++) { for (const x of [-.72, .72]) k.box(.12, .025, .025, 'edge', x, -.33 + i * .1, -.94); k.box(.035, .16, .42, 'edge', -.665 + i * .19, .67, -.61); }
@@ -121,14 +124,26 @@ function head(k: Kit) {
     k.rod(V(side * .252, .02, -1.85), V(side * .257, .02, -1.85), .029, 'dark');
   }
   k.cable([[-.12, .12, -1.31], [-.33, .14, -1.5], [-.34, .02, -1.9], [-.13, .10, -2.05]], .035);
-  // The first link of each arm does not move against the head.
-  for (const side of [1, -1]) {
-    const over = (v: Vector3) => V(v.x * side, v.y, v.z), a = over(SHOULDER), b = over(OUTSIDE), lower = V(0, -.08, -.04);
-    k.add('black', link(a.distanceTo(b)), along(a, b));
-    k.ball(.20625, 'steel', a);
-    k.ball(.125, 'black', b);
-    k.rod(a.clone().add(lower), b.clone().add(lower), .012, 'rubber', 6);
+  rail(k);
+}
+/** The rail that both shoulders slide on. */
+function rail(k: Kit) {
+  const end = .17, ring = (inner: number, outer: number, d: number, paint: Paint, z: number) => {
+    const s = new Shape();
+    s.absarc(0, 0, outer, end, -Math.PI - end, true); s.absarc(0, 0, inner, -Math.PI - end, end, false);
+    k.add(paint, new ExtrudeGeometry(s, { depth: d, bevelEnabled: false, steps: 1, curveSegments: 48 }).translate(0, BACK.y, z - d / 2));
+  }, on = (r: number, a: number, z: number) => V(r * Math.cos(a), BACK.y + r * Math.sin(a), z);
+  ring(RAIL.r - .07, RAIL.r - .02, .17, 'edge', RAIL.z);
+  for (const side of [-1, 1]) ring(RAIL.r - .025, RAIL.r, .04, 'steel', RAIL.z + side * .065);
+  // The teeth between the tracks, for the wheels that drive the shoulders.
+  for (let i = 0; i <= 84; i++) { const a = end - (Math.PI + 2 * end) * i / 84, at = on(RAIL.r - .017, a, RAIL.z); k.add('dark', new BoxGeometry(.014, .022, .088), new Matrix4().compose(at, new Quaternion().setFromAxisAngle(V(0, 0, 1), a), V(1, 1, 1))); }
+  // Stops at both ends, and the feet that hold the rail on the unit.
+  for (const a of [end, -Math.PI - end]) k.add('black', new BoxGeometry(.13, .05, .21), new Matrix4().compose(on(RAIL.r - .03, a, RAIL.z), new Quaternion().setFromAxisAngle(V(0, 0, 1), a), V(1, 1, 1)));
+  for (const side of [-1, 1]) for (const y of [.1, -.28]) {
+    const x = Math.sqrt((RAIL.r - .05) ** 2 - (y - BACK.y) ** 2);
+    k.rounded(x - .88, .09, .12, .02, 'black', side * (x + .88) / 2, y, RAIL.z);
   }
+  for (const x of [-.3, .3]) { const y = BACK.y - Math.sqrt((RAIL.r - .05) ** 2 - x * x); k.rounded(.1, -.58 - y, .09, .02, 'black', x, (y - .58) / 2, RAIL.z + .03); }
 }
 /** What hangs from the ceiling and stays: a short rail, the pole, and the bar that holds the support. */
 function mount(k: Kit) {
@@ -214,6 +229,24 @@ function link(length: number): BufferGeometry {
 }
 function arm(k: Kit, side: Side) {
   const on = (bone: typeof ARM[number]) => { k.bone = `${side}.${bone}`; return k; };
+  // The carriage on the rail, seen from the middle of the rail with +x outward, and the socket on it.
+  on('slide').rounded(.09, .38, .27, .03, 'black', RAIL.r + .055, 0, RAIL.z - .01);
+  for (const z of [-.13, .11]) {
+    k.rounded(.17, .34, .035, .03, 'edge', RAIL.r - .01, 0, RAIL.z + z);
+    if (z < 0) for (const y of [-.11, .11]) k.bolt(V(RAIL.r - .01, y, RAIL.z + z - .025), V(0, 0, -1), .032);
+  }
+  const { r, z } = SOCKET, at = (turn: Quaternion) => new Matrix4().compose(V(r, 0, z), turn, V(1, 1, 1));
+  k.rod(V(r - .25, 0, z), V(r - .12, 0, z), .18, 'black', 28);
+  k.add('black', new SphereGeometry(.2475, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), at(new Quaternion().setFromUnitVectors(UP, V(-1, 0, 0))));
+  k.add('edge', new TorusGeometry(.2385, .0135, 8, 32), at(new Quaternion().setFromAxisAngle(UP, Math.PI / 2)));
+  // The first link, upright: the tube begins at the shoulder, and the rod at the other end.
+  const tube = [[0, .15], [.048, .15], [.062, .22], [.09, .32], [.09, TUBE - .10]] as const;
+  on('first').add('black', new LatheGeometry(tube.map(([r, y]) => new Vector2(r, y)), 24));
+  k.ball(.20625, 'steel');
+  for (const [from, to] of [[.34, .38], [TUBE - .12, TUBE]] as const) k.rod(V(0, from, 0), V(0, to, 0), .104, 'edge', 24);
+  on('rod').rod(V(0, -ROD, 0), V(0, -.08, 0), .058, 'steel', 20);
+  k.rod(V(0, -.2, 0), V(0, -.08, 0), .078, 'black', 20);
+  k.ball(.125, 'black');
   on('upper').add('black', link(LINK));
   on('fore').add('black', link(LINK));
   on('elbow').ball(.11875, 'black');
