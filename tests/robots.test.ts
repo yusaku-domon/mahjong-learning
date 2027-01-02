@@ -4,10 +4,10 @@ import { botCall, botThrow } from '../src/core/bot';
 import { call, claim, discard, draw, newGame, nextSlot, pass, type Game, type Seat } from '../src/core/game';
 import { carry, LIFT, NEXT, PAUSE, pose, REACH, type Pose } from '../src/scene/flight';
 import { atSeat, handPose, meldPoses, opening, RIM, riverPose, SMALL, TILE, wallPose } from '../src/scene/layout';
-import { SeatRobots } from '../src/scene/robots';
+import { SeatRobots, TRACK } from '../src/scene/robots';
 import { ROBOT } from '../src/scene/view';
 import { WAITING } from '../src/robot/motion';
-import { SIDES } from '../src/robot/shape';
+import { POLE, SIDES } from '../src/robot/shape';
 import { gap, gapToBox, HEAD, rodsOf, type Rod } from './rods';
 
 // The face is painted on a canvas, which only a browser has.
@@ -253,5 +253,22 @@ describe('the robots by themselves', () => {
     robots.glad(2, 1000);
     run(robots, 1000, .8);
     expect([0, 1, 2].map(i => face(robots, i)[0].happy > .9)).toEqual([false, true, false]);
+  });
+});
+describe('the rail on the ceiling', () => {
+  const robots = new SeatRobots();
+  robots.group.updateMatrixWorld(true);
+  /** How far a place is from the middle of the rail, seen from above, and how the rail lies there. */
+  const nearest = (p: Vector3) => TRACK.slice(1).map((b, i) => {
+    const a = TRACK[i]!, x = b.x - a.x, z = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * x + (p.z - a.z) * z) / (x * x + z * z)));
+    return { off: Math.hypot(p.x - a.x - x * t, p.z - a.z - z * t), along: new Vector3(x, 0, z).normalize() };
+  }).reduce((a, b) => a.off < b.off ? a : b);
+  it('runs over the carriages of all three, also when they ride, and in their direction', () => {
+    for (const { robot: { group } } of robots.players) for (const ride of [-1.5, 0, 1.5]) {
+      const at = robots.rail.worldToLocal(group.localToWorld(new Vector3(POLE.x + ride, 0, POLE.z))), { off, along } = nearest(at);
+      expect(off).toBeLessThan(1e-6);
+      expect(at.y).toBeCloseTo(0, 6);
+      expect(Math.abs(along.dot(new Vector3(1, 0, 0).transformDirection(group.matrixWorld)))).toBeCloseTo(1, 6);
+    }
   });
 });

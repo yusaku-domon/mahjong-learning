@@ -84,6 +84,18 @@ class Kit {
     const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(points), 3)).setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3)).setAttribute('uv', new BufferAttribute(new Float32Array(points.length / 3 * 2), 2));
     this.parts.push({ bone: bones[0]!, bones: bones.flatMap(b => Array<string>(sides).fill(b)), paint: 'rubber', geometry: g.setIndex(index) });
   }
+  /** A bar `w` wide and `h` high along a track, `aside` of it and around the height `y`. */
+  along(track: Track, w: number, h: number, paint: Paint, aside: number, y: number) {
+    const points: number[] = [], normals: number[] = [], index: number[] = [];
+    // Each side has its own two edges, so that the corners of the bar stay sharp.
+    for (const [a, b, up, out] of [[[-1, 1], [1, 1], 1, 0], [[1, 1], [1, -1], 0, 1], [[1, -1], [-1, -1], -1, 0], [[-1, -1], [-1, 1], 0, -1]] as const) track.forEach(({ x, z, angle }, i) => {
+      const sin = Math.sin(angle), cos = Math.cos(angle), here = points.length / 3;
+      for (const [s, t] of [a, b]) { const off = aside + s * w / 2; points.push(x + off * sin, y + t * h / 2, z + off * cos); normals.push(out * sin, up, out * cos); }
+      if (i) index.push(here - 2, here - 1, here + 1, here - 2, here + 1, here);
+    });
+    const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(points), 3)).setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3)).setAttribute('uv', new BufferAttribute(new Float32Array(points.length / 3 * 2), 2));
+    this.add(paint, g.setIndex(index));
+  }
   /** The plug from which a cable comes, `r` thick, with its end at `at`. */
   plug(at: Vector3, to: Vector3, r: number) { const from = (d: number) => at.clone().addScaledVector(to, d / to.length()); this.rod(from(-.05), from(-.012), r * 1.7, 'steel', 6); this.rod(from(-.012), from(.012), r * 1.3, 'rubber', 10); }
   /** A hexagon bolt on its washer, at `at` and sticking out toward `out`. */
@@ -180,20 +192,30 @@ function rail(k: Kit) {
   }
   for (const x of [-.3, .3]) { const y = BACK.y - Math.sqrt((RAIL.r - .05) ** 2 - x * x); k.rounded(.1, -.58 - y, .09, .02, 'black', x, (y - .58) / 2, RAIL.z + .03); }
 }
-/** Where the pole is, and so the rail above it. */
-const POLE = { x: .65 + ASIDE, z: -.8 } as const;
-/** The rail on the ceiling, `length` long. It is no part of a robot: the carriages of the robots run on its lower flange, and get their power from the two strips below. */
-function beam(k: Kit, length: number) {
-  const { x, z } = POLE;
-  k.box(length, .04, .34, 'edge', x, 3.76, z);
-  k.box(length, .215, .05, 'edge', x, 3.6325, z);
-  k.box(length, .035, .34, 'edge', x, 3.5075, z);
-  for (const side of [-1, 1]) {
-    k.box(length, .01, .022, 'steel', x, 3.485, z + side * .05);
-    k.box(.04, .34, .38, 'black', x + side * length / 2, 3.64, z);
-  }
-  const plates = Math.max(2, Math.round(length / 1.4));
-  for (let i = 0; i < plates; i++) k.box(.18, .05, .46, 'black', x + length * ((i + .5) / plates - .5), 3.805, z);
+/** Where the pole is, and so the rail above it, seen from the head. */
+export const POLE = { x: .65 + ASIDE, z: -.8 } as const;
+/** The way of a rail, seen from above: points on it, and the direction there. */
+export type Track = readonly Readonly<{ x: number; z: number; angle: number }>[];
+/** A straight rail over one robot. */
+export const straight = (length: number): Track => [-1, 1].map(side => ({ x: POLE.x + side * length / 2, z: POLE.z, angle: 0 }));
+/** One rail over three robots, open at the front: it goes back on the left, turns two round corners, and comes forward on the right. */
+export function around({ wide, back, front, bend }: Readonly<Record<'wide' | 'back' | 'front' | 'bend', number>>): Track {
+  const steps = 14, corner = (x: number, from: number) => Array.from({ length: steps + 1 }, (_, i) => { const angle = from - i / steps * Math.PI / 2; return { x: x - bend * Math.sin(angle), z: back + bend - bend * Math.cos(angle), angle }; });
+  return [{ x: -wide, z: front, angle: Math.PI / 2 }, ...corner(bend - wide, Math.PI / 2), ...corner(wide - bend, 0), { x: wide, z: front, angle: -Math.PI / 2 }];
+}
+/** The rail on the ceiling. It is no part of a robot: the carriages of the robots run on its lower flange, and get their power from the two strips below. */
+function beam(k: Kit, track: Track) {
+  k.along(track, .34, .04, 'edge', 0, 3.76);
+  k.along(track, .05, .215, 'edge', 0, 3.6325);
+  k.along(track, .34, .035, 'edge', 0, 3.5075);
+  for (const side of [-1, 1]) k.along(track, .022, .01, 'steel', side * .05, 3.485);
+  const put = (x: number, z: number, angle: number, w: number, h: number, d: number, y: number) => k.add('black', new BoxGeometry(w, h, d), new Matrix4().makeRotationY(angle).setPosition(x, y, z));
+  for (const { x, z, angle } of [track[0]!, track.at(-1)!]) put(x, z, angle, .04, .34, .38, 3.64);
+  // The plates that hold it on the ceiling.
+  track.slice(1).forEach((b, i) => {
+    const a = track[i]!, length = Math.hypot(b.x - a.x, b.z - a.z), plates = Math.round(length / 1.4);
+    for (let n = 0; n < plates; n++) { const t = (n + .5) / plates; put(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, a.angle, .18, .05, .46, 3.805); }
+  });
 }
 /** What runs on the rail: the carriage, the pole below it, and the bar that holds the support. */
 function mount(k: Kit) {
@@ -392,7 +414,8 @@ function arm(k: Kit, side: Side) {
     for (const y of [-.026, 0, .026]) k.box(wide - .016, .005, .004, 'dark', 0, y, inner * (PAD - .0012));
   });
 }
-export function railOf(length: number): Part[] { const k = new Kit(); k.bone = 'mount'; beam(k, length); return k.parts; }
+/** The parts of a rail. */
+export function railOf(track: Track): Part[] { const k = new Kit(); k.bone = 'mount'; beam(k, track); return k.parts; }
 export function partsOf(): Part[] {
   const k = new Kit();
   head(k); mount(k); support(k); SIDES.forEach(side => arm(k, side));

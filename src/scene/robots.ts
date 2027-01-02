@@ -4,7 +4,7 @@ import { gripFor, HOLD, within, workSlide } from '../robot/arm';
 import { clapLength, gestures, glad, GLAD, over as across, rest, waiting, type ArmPose, type Eyes, type Pose } from '../robot/motion';
 import { Robot, RobotLook } from '../robot/robot';
 import { blinkAt, Screen } from '../robot/screen';
-import { SIDES, type Side } from '../robot/shape';
+import { around, POLE, SIDES, type Side } from '../robot/shape';
 import { atSeat, TILE, WALL } from './layout';
 import { ROBOT } from './view';
 
@@ -27,6 +27,9 @@ function ledge({ x, z }: THREE.Vector3): number {
   const off = Math.abs(Math.max(Math.abs(x), Math.abs(z)) - WALL.z);
   return WALL.top * Math.max(0, Math.min(1, (.3 - off) / .12));
 }
+/** The rail that all three hang from goes around the table behind them, seen from the middle of the table in the size of the robots. */
+const BEHIND = ROBOT.z / ROBOT.scale - POLE.z;
+export const TRACK = around({ wide: BEHIND, back: -BEHIND, front: 3.6, bend: 1.6 });
 /** How far a hand keeps from the corners of the table while all are dealt tiles. */
 const ASIDE = 1;
 /** The nearest place on the own side of the table, seen from the seat. There no hand gets in the way of a neighbor. */
@@ -142,11 +145,14 @@ export class SeatRobots {
   /** More is slower. */
   set pace(pace: number) { for (const p of this.players) p.back = BACK * pace; }
   private look = new RobotLook();
+  readonly rail = this.look.rail(TRACK);
   private last = 0;
   private waits: { began: number; next: number } | null = null;
   constructor() {
     this.players = ([1, 2, 3] as const).map(seat => new Player(seat, this.look));
-    this.group.add(...this.players.map(p => p.robot.group));
+    this.group.add(...this.players.map(p => p.robot.group), this.rail);
+    this.rail.position.y = ROBOT.y;
+    this.rail.scale.setScalar(ROBOT.scale);
   }
   private of(seat: Seat) { return this.players[seat - 1]; }
   take(seat: Seat, ...rest: Parameters<Player['take']>) { this.of(seat)?.take(...rest); }
@@ -170,5 +176,5 @@ export class SeatRobots {
     this.last = now;
     return { more: all.some(a => a.more), changed: all.some(a => a.changed) };
   }
-  dispose() { this.players.forEach(p => p.robot.dispose()); this.look.dispose(); }
+  dispose() { this.players.forEach(p => p.robot.dispose()); this.rail.geometry.dispose(); this.look.dispose(); }
 }

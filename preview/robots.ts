@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { HOLD } from '../src/robot/arm';
-import { clap, clapLength, cross, crossLength, rest, turn, WAITING, type Pose } from '../src/robot/motion';
+import { clap, clapLength, cross, crossLength, rest, ride, RIDE, turn, WAITING, type Pose } from '../src/robot/motion';
 import { Robot, RobotLook } from '../src/robot/robot';
 import { blinkAt, Screen } from '../src/robot/screen';
+import { around, POLE } from '../src/robot/shape';
 import './robots.css';
 import { LYING, PLACES, SEATS, TABLE, TILE } from './seats';
 
 /** A page to look at the robots by themselves. The game does not use it, and it is not published. */
 const WAIT = 24, CLAPS = 12, WIN = clapLength(CLAPS) + 1, CROSS = crossLength(1.8) + .6;
-const SPEEDS = [[12, 'ゆっくり'], [6, 'ふつう'], [3, '速い']] as const, SCENES = [['all', '通し'], ['turns', '手番'], ['wait', '待つ'], ['cross', '腕組み'], ['win', '拍手']] as const;
-const VIEWS = [['all', '全体'], ['player', '自分の席'], ['one', '1体'], ['hand', '手元'], ['back', '背面']] as const;
+const SPEEDS = [[12, 'ゆっくり'], [6, 'ふつう'], [3, '速い']] as const, SCENES = [['all', '通し'], ['turns', '手番'], ['wait', '待つ'], ['cross', '腕組み'], ['win', '拍手'], ['ride', '天井を移動']] as const;
+const VIEWS = [['all', '全体'], ['player', '自分の席'], ['one', '1体'], ['hand', '手元'], ['back', '背面'], ['rail', '天井のレール']] as const;
 type Name = typeof SCENES[number][0];
 let scene: Name = 'all', view: typeof VIEWS[number][0] = 'all', seat = 0, length: number = 6, playing = true, time = 0, turned = { x: 0, y: 0 }, near = 1;
 
@@ -30,6 +31,8 @@ block(TABLE.width - .45, .12, TABLE.depth - .45, 0x286852, 0, TABLE.top - .06, T
 for (const x of [-4, 4]) for (const z of [-.8, 3.5]) block(.22, 1.3, .22, 0x20242a, x, -3.8, z);
 
 const look = new RobotLook(), robots = SEATS.map(({ at, turn: angle }) => { const r = new Robot(look, new Screen()); r.group.position.set(...at); r.group.rotation.y = angle; world.add(r.group); return r; });
+/** All three hang from one rail. */
+world.add(look.rail(around({ wide: SEATS[2]!.at[0] - POLE.z, back: SEATS[0]!.at[2] + POLE.z, front: 5, bend: 1.6 })));
 /** All tiles of all seats: one shape for the blocks and one for the faces. */
 const face = document.createElement('canvas'), ink = face.getContext('2d')!;
 face.width = 128; face.height = 180;
@@ -69,9 +72,10 @@ function momentAt(name: Name, t: number): Moment {
     return { ...all, poses: SEATS.map((_, s) => s === who ? now!.at(t - now!.from) : rest), says: `あなたの番を待つ　${now ? `${SEATS[who]!.name}が${now.says}` : ''}` };
   }
   if (name === 'cross') return { ...all, poses: SEATS.map((_, s) => s === seat ? cross(t) : rest), says: `${SEATS[seat]!.name}　腕を組む` };
+  if (name === 'ride') return { ...all, poses: SEATS.map((_, s) => ride(t - s * .25)), says: '天井のレールを移動' };
   return { ...all, poses: SEATS.map((_, s) => clap(t - s * .09, CLAPS)), says: '勝利　拍手', cheer: Math.max(0, t - .6) };
 }
-const lengthOf = (name: Name): number => ({ all: 3 * length + WAIT + WIN, turns: 3 * length, wait: WAIT, cross: CROSS, win: WIN })[name];
+const lengthOf = (name: Name): number => ({ all: 3 * length + WAIT + WIN, turns: 3 * length, wait: WAIT, cross: CROSS, win: WIN, ride: RIDE + 1.3 })[name];
 
 const spot = new THREE.Matrix4(), turnOf = SEATS.map(s => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), s.turn)), ONE = new THREE.Vector3(1, 1, 1);
 const fromSeat = (p: THREE.Vector3, s: number) => p.clone().applyQuaternion(turnOf[s]!).add(new THREE.Vector3(...SEATS[s]!.at));
@@ -97,6 +101,7 @@ function aim() {
     all: [new THREE.Vector3(0, -1.1, .2), .3, .3, 21 * portrait] as const, player: [new THREE.Vector3(0, -1.55, .4), 0, .32, 11.5 * portrait] as const,
     one: [fromSeat(new THREE.Vector3(0, -.95, .6), s), angle + .28, .16, 9.5 * portrait] as const,
     hand: [fromSeat(over(new THREE.Vector3(1.4, -2.3, 2.5), s), s), angle + .35, .6, 5.2 * portrait] as const, back: [fromSeat(new THREE.Vector3(0, -.2, -1), s), angle + Math.PI - .5, .15, 9 * portrait] as const,
+    rail: [new THREE.Vector3(0, 1.6, .2), .45, .42, 22 * portrait] as const,
   }[view].slice() as [THREE.Vector3, number, number, number];
   const y = yaw + turned.x, p = Math.max(-1.2, Math.min(1.4, pitch + turned.y)), d = far * near;
   camera.position.set(Math.sin(y) * Math.cos(p), Math.sin(p), Math.cos(y) * Math.cos(p)).multiplyScalar(d).add(at);

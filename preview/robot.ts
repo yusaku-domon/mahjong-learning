@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clap, clapLength, cross, crossLength, glad, GLAD, glance, GLANCE, nod, NOD, rest, ride, RIDE, slide, SLIDE, turn, wrist, WRIST, type Eyes, type Pose } from '../src/robot/motion';
 import { Robot, RobotLook } from '../src/robot/robot';
 import { blinkAt, Screen } from '../src/robot/screen';
+import { straight } from '../src/robot/shape';
 import { SEATED } from '../src/scene/robots';
 import { ROBOT } from '../src/scene/view';
 import { carryCard, CARRY_LENGTH, Cards, fan, FAN_LENGTH, type Trial } from './cards';
@@ -79,8 +80,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 world.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture;
 world.environmentIntensity = 1.6;
 for (const [x, y, z, strength] of [[3, 6, 5, 2.4], [-5, 3, 2, 1.2], [0, 4, -6, 2.4]] as const) { const l = new THREE.DirectionalLight(0xffffff, strength); l.position.set(x, y, z); world.add(l); }
-const look = new RobotLook(), robots = { game: new Robot(look, new Screen(), HANDS.game.size, 7), full: new Robot(look, new Screen(), HANDS.full.size, 7) };
-world.add(robots.game.group, robots.full.group);
+const look = new RobotLook(), robots = { game: new Robot(look, new Screen(), HANDS.game.size), full: new Robot(look, new Screen(), HANDS.full.size) };
+world.add(robots.game.group, robots.full.group, look.rail(straight(7)));
 const cards = new Cards();
 world.add(cards.group);
 

@@ -2,7 +2,7 @@ import { Bone, Color, CubicBezierCurve3, DataTexture, Euler, Group, Matrix4, Mes
 import { bend, finger, PALM } from './arm';
 import { rest, type ArmPose, type Pose } from './motion';
 import type { Screen } from './screen';
-import { ANCHOR, BACK, BONES, CUP, ELBOW_CABLE, FINGERS, HAND, joined, PAINTS, partsOf, PLUGS, railOf, shoulderAt, SIDES, slideAngle, SUPPORT, WRIST_CABLE, type Side } from './shape';
+import { ANCHOR, BACK, BONES, CUP, ELBOW_CABLE, FINGERS, HAND, joined, PAINTS, partsOf, PLUGS, railOf, shoulderAt, SIDES, slideAngle, SUPPORT, WRIST_CABLE, type Side, type Track } from './shape';
 
 const UP = new Vector3(0, 1, 0), X = new Vector3(1, 0, 0), Z = new Vector3(0, 0, 1);
 
@@ -119,15 +119,14 @@ export class RobotLook {
     this.material = new MeshStandardMaterial({ color: new Color(0xffffff), map, roughnessMap: rough, metalnessMap: rough, roughness: 1, metalness: 1 });
   }
   /** A piece of the rail on the ceiling. Who asks for it disposes of its shape. */
-  rail(length: number): Mesh { const parts = railOf(length), rail = new Mesh(joined(parts), this.material); parts.forEach(p => p.geometry.dispose()); rail.castShadow = true; return rail; }
+  rail(track: Track): Mesh { const parts = railOf(track), rail = new Mesh(joined(parts), this.material); parts.forEach(p => p.geometry.dispose()); rail.castShadow = true; return rail; }
   dispose() { this.geometry.dispose(); this.material.map?.dispose(); this.material.roughnessMap?.dispose(); this.material.dispose(); }
 }
 export class Robot {
   readonly group = new Group();
   readonly rig: Rig;
   private skin: SkinnedMesh;
-  private rail: Mesh;
-  constructor(look: RobotLook, readonly screen: Screen, hand = 1, rail = 2.2) {
+  constructor(look: RobotLook, readonly screen: Screen, hand = 1) {
     this.rig = new Rig(hand);
     this.skin = new SkinnedMesh(look.geometry, look.material);
     // The parts are kept in the space of their bones already.
@@ -135,8 +134,7 @@ export class Robot {
     this.skin.boundingSphere = new Sphere(new Vector3(0, 0, .5), 7.5);
     this.skin.castShadow = true;
     this.rig.bones.body!.add(screen.group);
-    this.rail = look.rail(rail);
-    this.group.add(this.rig.root, this.skin, this.rail);
+    this.group.add(this.rig.root, this.skin);
   }
-  dispose() { this.skin.skeleton.dispose(); this.rail.geometry.dispose(); this.screen.dispose(); }
+  dispose() { this.skin.skeleton.dispose(); this.screen.dispose(); }
 }
