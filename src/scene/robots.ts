@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Seat } from '../core/game';
 import { gripFor, HOLD, within } from '../robot/arm';
-import { clap, clapLength, glad, GLAD, over as across, rest, WAITING, type ArmPose, type Eyes, type Pose } from '../robot/motion';
+import { clapLength, gestures, glad, GLAD, over as across, rest, waiting, type ArmPose, type Eyes, type Pose } from '../robot/motion';
 import { Robot, RobotLook } from '../robot/robot';
 import { blinkAt, Screen } from '../robot/screen';
 import { SIDES, type Side } from '../robot/shape';
@@ -16,11 +16,25 @@ type Gesture = { at: (t: number) => Pose; length: number; began: number; pace: n
 type Head = { pitch: number; yaw: number; swing: number } & { -readonly [K in keyof Eyes]: Eyes[K] };
 const HEAD = ['pitch', 'yaw', 'swing', 'happy', 'gaze', 'y'] as const, ENOUGH = { pitch: .0005, yaw: .0005, swing: .0005, happy: .01, gaze: .3, y: .3 } as const;
 const HALF = TILE.map(n => n / 2 / ROBOT.scale), BACK = 420;
+/** How high a wrist is that passes over the tiles on the table. */
+const high = (y: number) => (y - ROBOT.y) / ROBOT.scale;
+/** All three clap at once, so the hands rise close to the screen, away from the neighbors. */
+const { cross, clap } = gestures({ hand: ROBOT.hand, right: [high(.76), 2.08], left: [high(.51), 1.8], up: 34, clap: { y: high(.5), out: 2.2, via: [new THREE.Vector3(2.85, .8, .3), new THREE.Vector3(1.1, high(1.55), 2)] } });
+const WAITING = waiting(cross);
 const same = (a: ArmPose, b: ArmPose) => a === b || a.wrist.distanceTo(b.wrist) < 1e-5 && (['out', 'inward', 'forward', 'open', 'flat'] as const).every(key => Math.abs(a[key] - b[key]) < 1e-5);
 /** The height that the fingers keep over a place: a wall is two tiles high, also beside its last one. */
 function ledge({ x, z }: THREE.Vector3): number {
   const off = Math.abs(Math.max(Math.abs(x), Math.abs(z)) - WALL.z);
   return WALL.top * Math.max(0, Math.min(1, (.3 - off) / .12));
+}
+/** How far a hand keeps from the corners of the table while all are dealt tiles. */
+const ASIDE = 1.3;
+/** The nearest place on the own side of the table, seen from the seat. There no hand gets in the way of a neighbor. */
+function ownSide(at: THREE.Vector3): THREE.Vector3 {
+  const x = Math.abs(at.x) * ROBOT.scale, z = ROBOT.z - at.z * ROBOT.scale;
+  if (x <= z - ASIDE && z >= .5) return at;
+  const depth = Math.max(.5, (x + z + ASIDE) / 2);
+  return at.clone().setX(Math.sign(at.x) * Math.min(x, Math.max(0, depth - ASIDE)) / ROBOT.scale).setZ((ROBOT.z - depth) / ROBOT.scale);
 }
 /** Whether tiles lie where the hand of a player does. */
 const near = (tiles: readonly Placed[]) => tiles.some(({ position: { x, z } }) => Math.max(Math.abs(x), Math.abs(z)) > WALL.z + .2);
@@ -37,7 +51,7 @@ class Player {
   /** How long a hand takes to go back. */
   back = BACK;
   constructor(readonly seat: Exclude<Seat, 0>, look: RobotLook) {
-    const { group } = this.robot = new Robot(look, new Screen());
+    const { group } = this.robot = new Robot(look, new Screen(), ROBOT.hand);
     group.position.set(...atSeat(seat, 0, ROBOT.y, ROBOT.z));
     group.rotation.y = seat * Math.PI / 2 + Math.PI;
     group.scale.setScalar(ROBOT.scale);
@@ -55,12 +69,12 @@ class Player {
       return { at: position.clone().applyMatrix4(this.into), high: half(1), deep: half(2) };
     });
     const middle = all.reduce((sum, { at }) => sum.add(at), new THREE.Vector3()).divideScalar(all.length), deep = Math.max(...all.map(({ at, deep }) => Math.abs(at.z - middle.z) + deep)), top = Math.max(...all.map(({ at, high }) => at.y + high), ...load.map(({ position }) => (ledge(position) - ROBOT.y) / ROBOT.scale));
-    // Held by its upper edge, as the tiles beside it leave no room for fingers.
-    const wanted = new THREE.Vector3(middle.x * (side === 'right' ? 1 : -1), top + HOLD, middle.z), out = Math.max(2.05, Math.min(2.8, wanted.x + 2.55)), nearest = within(wanted, out), away = nearest.distanceTo(wanted);
+    // While all are dealt tiles, several at a time, each hand keeps to its side. A tile is held by its upper edge, as the tiles beside it leave no room for fingers.
+    const { x, z } = load.length > 1 ? ownSide(middle) : middle, wanted = new THREE.Vector3(x * (side === 'right' ? 1 : -1), top + HOLD * ROBOT.hand, z), out = Math.max(1.85, Math.min(2.8, wanted.x + 2.55)), nearest = within(wanted, out), away = nearest.distanceTo(wanted);
     // A hand that does not get there stays above what lies on the table.
     const wrist = away ? within(nearest.add(new THREE.Vector3(0, Math.min(.5, away * .7), 0)), out) : nearest;
     // A tile that is too far away comes to the hand, or is tossed the rest of the way.
-    return { pose: { wrist, out, inward: 0, forward: 0, open: gripFor(deep + .1 * Math.min(1, away / .3)), flat: 0 }, away, x: middle.x };
+    return { pose: { wrist, out, inward: 0, forward: 0, open: gripFor(deep / ROBOT.hand + .1 * Math.min(1, away / .3)), flat: 0 }, away, x: middle.x };
   }
   /** Lets a hand go for tiles, and then follow them. */
   take(load: readonly THREE.Object3D[], to: readonly Placed[], now: number, lasts: number) {

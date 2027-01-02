@@ -2,7 +2,7 @@ import { Bone, Color, DataTexture, Euler, Group, Matrix4, MeshStandardMaterial, 
 import { bend, finger, PALM } from './arm';
 import { rest, type ArmPose, type Pose } from './motion';
 import type { Screen } from './screen';
-import { ANCHOR, BACK, BONES, FINGERS, joined, OUTSIDE, PAINTS, partsOf, SIDES, SUPPORT, type Side } from './shape';
+import { ANCHOR, BACK, BONES, FINGERS, HAND, joined, OUTSIDE, PAINTS, partsOf, SIDES, SUPPORT, type Side } from './shape';
 
 const UP = new Vector3(0, 1, 0), LOWER = new Vector3(0, -.08, -.04), X = new Vector3(1, 0, 0), Z = new Vector3(0, 0, 1);
 
@@ -12,8 +12,10 @@ export class Rig {
   readonly bones: Readonly<Record<string, Bone>>;
   /** Whether each hand is where the pose wants it. */
   readonly reached: Record<Side, boolean> = { right: true, left: true };
-  constructor() {
+  /** `hand` is how large the hands are on the arms. */
+  constructor(readonly hand = 1) {
     this.bones = Object.fromEntries(BONES.map(name => [name, Object.assign(new Bone(), { name })]));
+    for (const side of SIDES) for (const name of HAND) this.bones[`${side}.${name}`]!.scale.setScalar(hand);
     for (const name of BONES) (name.includes('.') ? this.bones.body! : this.root).add(this.bones[name]!);
     this.pose(rest);
   }
@@ -38,9 +40,9 @@ export class Rig {
     on('elbow').position.copy(nodes[1]!); on('wrist').position.copy(nodes[2]!);
     // The hand keeps its direction toward the table, however the head turns.
     const turned = back.multiply(new Quaternion().setFromAxisAngle(Z, -sign * pose.inward)).multiply(new Quaternion().setFromAxisAngle(X, -pose.forward));
-    const hand = on('hand'), into = (v: Vector3) => v.applyQuaternion(turned).add(hand.position);
+    const hand = on('hand'), into = (v: Vector3) => v.multiplyScalar(this.hand).applyQuaternion(turned).add(hand.position);
     hand.quaternion.copy(turned);
-    hand.position.copy(new Vector3(0, -PALM, 0).applyQuaternion(turned).add(nodes[2]!));
+    hand.position.copy(new Vector3(0, -PALM * this.hand, 0).applyQuaternion(turned).add(nodes[2]!));
     FINGERS.forEach((f, i) => {
       const { root, knuckle, tip } = finger(f, pose), [a, b, c] = [root, knuckle, tip].map(into);
       lay(on(`upper${i}`), a!, b!); lay(on(`lower${i}`), b!, c!);
@@ -66,9 +68,10 @@ export class RobotLook {
 }
 export class Robot {
   readonly group = new Group();
-  readonly rig = new Rig();
+  readonly rig: Rig;
   private skin: SkinnedMesh;
-  constructor(look: RobotLook, readonly screen: Screen) {
+  constructor(look: RobotLook, readonly screen: Screen, hand = 1) {
+    this.rig = new Rig(hand);
     this.skin = new SkinnedMesh(look.geometry, look.material);
     // The parts are kept in the space of their bones already.
     this.skin.bind(new Skeleton(BONES.map(b => this.rig.bones[b]!), BONES.map(() => new Matrix4())), new Matrix4());

@@ -321,7 +321,7 @@ export class TableScene {
   }
   /** The place of the name: on the lower edge of the screen. */
   nameSpot(seat: Exclude<Seat, 0>): { x: number; y: number } {
-    return this.spot(new THREE.Vector3(...atSeat(seat, 0, ROBOT.foot + .03, ROBOT.z - .1)));
+    return this.spot(new THREE.Vector3(...atSeat(seat, 0, ROBOT.name.y, ROBOT.name.z)));
   }
   dispose() {
     this.land();

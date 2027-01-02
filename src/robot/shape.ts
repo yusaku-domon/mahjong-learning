@@ -15,7 +15,9 @@ export const ANCHOR = new Vector3(-.88 + ASIDE, 2.15 + LOW, -1.65), SUPPORT = ne
 export const FINGERS = [{ x: -.105, side: 1 }, { x: .105, side: 1 }, { x: 0, side: -1 }] as const;
 export const fingerRoot = ({ x, side }: typeof FINGERS[number]): Vector3 => new Vector3(x, -.055, side * .1);
 
-const ARM = ['upper', 'fore', 'elbow', 'wrist', 'wire1', 'wire2', 'hand', ...FINGERS.flatMap((_, i) => [`upper${i}`, `lower${i}`, `joint${i}`, `pad${i}`])] as const;
+/** What a hand is made of. */
+export const HAND = ['hand', ...FINGERS.flatMap((_, i) => [`upper${i}`, `lower${i}`, `joint${i}`, `pad${i}`])] as const;
+const ARM = ['upper', 'fore', 'elbow', 'wrist', 'wire1', 'wire2', ...HAND] as const;
 export type Side = 'right' | 'left';
 export const SIDES: readonly Side[] = ['right', 'left'];
 export const BONES: readonly string[] = ['mount', 'support', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];

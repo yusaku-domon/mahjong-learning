@@ -27,7 +27,7 @@ export function rodsOf(rig: Rig, side: Side): Rod[] {
   const at = (bone: string, p = V(0, 0, 0)) => rig.bones[bone]!.localToWorld(p.clone());
   const s = side + '.', half = LINK / 2;
   return [[at(s + 'upper', V(0, -half, 0)), at(s + 'upper', V(0, half, 0)), .095], [at(s + 'fore', V(0, -half, 0)), at(s + 'fore', V(0, half, 0)), .095], [at(s + 'elbow'), at(s + 'elbow'), .119],
-    [at(s + 'hand', V(0, .05, 0)), at(s + 'hand', V(0, 0, 0)), .155], ...[0, 1, 2].flatMap((i): Rod[] => [[at(s + 'joint' + i), at(s + 'pad' + i), .05], [at(s + 'hand', V(0, -.055, 0)), at(s + 'joint' + i), .04]])];
+    [at(s + 'hand', V(0, .05, 0)), at(s + 'hand', V(0, 0, 0)), .155 * rig.hand], ...[0, 1, 2].flatMap((i): Rod[] => [[at(s + 'joint' + i), at(s + 'pad' + i), .05 * rig.hand], [at(s + 'hand', V(0, -.055, 0)), at(s + 'joint' + i), .04 * rig.hand]])];
 }
 /** The screen, and what is behind it. */
 export const HEAD = [new Box3(V(-2.43, -1.38, -.42), V(2.43, 1.38, .17)), new Box3(V(-1.0, -1.0, -1.32), V(1.0, .66, -.3))];

@@ -94,7 +94,8 @@ function measure(low: Lowest, robots: SeatRobots, others: ReadonlyMap<string, Po
     for (const a of right!) for (const b of left!) low.note('own arms', gap(a, b), `${i + 1} ${where}`);
     for (const rod of [...right!, ...left!]) {
       const lowest = Math.min(rod[0].y, rod[1].y) - rod[2];
-      low.note('table', lowest - RIM.top, `${i + 1} ${where}`);
+      // Only what is over the table can touch it: the shoulders are behind it, and lower.
+      if (lowest < .5) for (let n = 0; n <= 20; n++) { const { x, y, z } = rod[0].clone().lerp(rod[1], n / 20); if (Math.max(Math.abs(x), Math.abs(z)) < RIM.outer + rod[2]) low.note('table', y - rod[2] - RIM.top, `${i + 1} ${where}`); }
       if (lowest < .5) for (const t of tiles) if (Math.min(t.at.distanceTo(rod[0]), t.at.distanceTo(rod[1])) < .5) low.note('tiles', gapToBox(rod, t.box, t.into), `${i + 1} ${t.name} ${where}`);
     }
   });
@@ -166,8 +167,8 @@ describe('the hands of the robots in the game', () => {
     };
     expect(rested(.6)).toBeLessThan(rested(1) * .7);
   });
-  it('deal without a clash', () => {
-    const game = newGame(4), robots = new SeatRobots(), low = new Lowest(), moves: { seat: Seat; began: number; tiles: { tile: Object3D; from: Pose; to: Pose }[]; landed: boolean; sent: boolean }[] = [];
+  it.each([4, 1, 2, 3, 5, 6, 7, 8])('deal without a clash (seed %i)', seed => {
+    const game = newGame(seed), robots = new SeatRobots(), low = new Lowest(), moves: { seat: Seat; began: number; tiles: { tile: Object3D; from: Pose; to: Pose }[]; landed: boolean; sent: boolean }[] = [];
     for (let round = 0; round < 4; round++) for (const turn of SEATS) {
       const size = round < 3 ? 4 : 1, first = round < 3 ? round * 16 + turn * 4 : 48 + turn, seat = ((game.round.dealer + turn) % 4) as Seat;
       moves.push({ seat, began: 1000 + moves.length * NEXT + (round === 3 ? 200 : 0), landed: false, sent: false, tiles: Array.from({ length: size }, (_, i) => ({
@@ -189,6 +190,17 @@ describe('the hands of the robots in the game', () => {
     expect(low.all.tiles![0], low.all.tiles![1]).toBeGreaterThan(-.012);
     for (const key of ['own arms', 'table', 'neighbors', 'head']) expect(low.all[key]![0], `${key} ${low.all[key]![1]}`).toBeGreaterThan(.005);
   });
+});
+describe('the gestures', () => {
+  const sets = [0, 40, 200].map(n => { const all = [...steps(8)]; return all[Math.min(n, all.length - 1)]!; });
+  const doing = (start: (robots: SeatRobots) => void, seconds: number, every: number) => {
+    const robots = new SeatRobots(), low = new Lowest();
+    start(robots);
+    for (let now = 1000, n = 0; now < 1000 + seconds * 1000; now += FRAME) if (robots.update(now).changed && n++ % every === 0) sets.forEach(({ others }, i) => measure(low, robots, others, `set ${i} at ${Math.round(now)}`));
+    for (const [key, gap] of [['tiles', .03], ['table', .03], ['own arms', .005], ['neighbors', .1], ['head', .02]] as const) expect(low.all[key]![0], `${key} ${low.all[key]![1]}`).toBeGreaterThan(gap);
+  };
+  it('pass the time over the tiles', () => doing(robots => robots.wait(true, 1000), 60, 4), 20_000);
+  it('clap over the tiles', () => doing(robots => robots.cheer(4, 1.25, 1000), 5, 1), 20_000);
 });
 describe('the robots by themselves', () => {
   type Shown = [{ happy: number }, number, number | null];

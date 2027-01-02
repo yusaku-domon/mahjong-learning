@@ -163,10 +163,15 @@ describe('the view from the seat', () => {
     expect(xs[0]!).toBeGreaterThan(64 + 18);
     expect(xs[13]!).toBeLessThan(width - 64 - 18);
     expect(xs[1]! - xs[0]!).toBeGreaterThan(width >= 800 ? 39 : 33);
-    expect(at(0, ROBOT.head, -ROBOT.z).y).toBeGreaterThanOrEqual(5);
-    for (const x of [-ROBOT.z, ROBOT.z]) {
-      expect(at(x, ROBOT.head, 0).y).toBeGreaterThanOrEqual(5);
-      expect(Math.abs(at(x, ROBOT.head, 0).x - width / 2)).toBeLessThan(width / 2 - 78);
+    // The middle of the eyes lies under the two lines of the message, and over the tiles of the far side.
+    const { eyes, z } = ROBOT, far = at(0, eyes.y, -z + .2).y;
+    expect(far).toBeGreaterThan(height < 360 ? 40 : 54);
+    expect(far).toBeLessThan(at(0, .3, -2.3).y - 20);
+    // Of a screen at the side, the eye that is farther away is not behind the buttons.
+    for (const x of [-z + .2, z - .2]) {
+      const eye = at(x, eyes.y, -eyes.x);
+      expect(eye.y).toBeGreaterThan(54);
+      expect(Math.abs(eye.x - width / 2)).toBeLessThan(width / 2 - 78);
     }
     expect(at(0, 0, 2.4).y).toBeCloseTo(height - 32, 0);
   });
