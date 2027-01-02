@@ -2,14 +2,14 @@ import { SEAT_NAMES, type Game } from './core/game';
 import { ranking, type Match, type Options } from './core/match';
 import type { Device } from './offline';
 import { summaryOf, type Entry } from './records';
-import type { Session, Settings } from './store';
+import { SPEEDS, type Session, type Settings } from './store';
 import { button, change, frame, LENGTHS, LEVELS, points, roundText, tone, windName, type Draw } from './words';
 import { kindsOf, YAKU } from './yaku';
 
 /** The pages around the table: what to play, how it is played, and what was played. */
 type Choice<T> = readonly [value: T, label: string];
 /** A row of buttons of which one is on. */
-const choose = <T extends string | boolean>(name: string, label: string, now: T, all: readonly Choice<T>[], note = '') =>
+const choose = <T extends string | boolean | number>(name: string, label: string, now: T, all: readonly Choice<T>[], note = '') =>
   `<div class="choice"><span id="of-${name}">${label}${note && `<small>${note}</small>`}</span><div class="options" role="group" aria-labelledby="of-${name}">${all.map(([value, text]) =>
     `<button data-action="set" data-key="${name}-${value}" data-name="${name}" data-value="${value}" aria-pressed="${value === now}">${text}</button>`).join('')}</div></div>`;
 const entry = (panel: string, label: string, note: string) => `<button class="entry" data-action="open" data-key="open-${panel}" data-panel="${panel}"><b>${label}</b><small>${note}</small></button>`;
@@ -45,7 +45,7 @@ export const replacePanel = (left: Session): string => frame('replace', '途中�
   <div class="row">${button('close', 'やめておく')}${button('replace', '新しく始める', { strong: true })}</div>`, { close: null });
 export function settingsPanel({ readings, tips, deal, speed }: Settings): string {
   return frame('settings', '設定', `
-    ${choose('speed', '進む速さ', speed, [['slow', 'ゆっくり'], ['normal', 'ふつう'], ['fast', 'はやい']], 'ほかの人の番の速さです。')}
+    ${choose('speed', 'ロボットの速さ', speed, SPEEDS.map(s => [s, `${s}倍`] as const), 'ほかの3人の番の速さです。')}
     ${choose('tips', 'おすすめ', tips, [[true, '出す'], [false, '出さない']], '次の一手の見本を、金色の印で示します。')}
     ${choose('readings', '牌の読み', readings, [[true, '出す'], [false, '出さない']], '手牌の下の読みがなです。')}
     ${choose('deal', '配牌', deal, [[true, '見せる'], [false, '省く']], 'サイコロから配り終わるまでの約8秒。')}`);

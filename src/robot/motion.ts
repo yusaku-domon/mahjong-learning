@@ -123,9 +123,13 @@ export function turn(t: number, length: number, side: Side, places: Places): Tur
 /** From one pose of an arm to another that may move: up first, then over, and down at the end, with the fingers wide for what is to be taken. */
 export function over(from: ArmPose, to: ArmPose, s: number, takes: boolean): ArmPose {
   const way = ease((s - .16) / .68), up = ease(Math.min(s, 1 - s) / .34), far = Math.min(1, from.wrist.distanceTo(to.wrist) / 2.5);
-  const all = (key: 'out' | 'inward' | 'forward' | 'open' | 'flat') => mix(from[key], to[key], way);
-  const wrist = from.wrist.clone().lerp(to.wrist, way).add(V(.45 * far, .5 + .2 * far, .5 * far).multiplyScalar(up));
-  return { wrist, out: all('out'), inward: all('inward'), forward: all('forward'), open: all('open') + (takes ? 1.1 * ease(Math.min(s / .4, (1 - s) / .12)) : 0), flat: all('flat') };
+  const all = (key: 'inward' | 'forward' | 'open' | 'flat') => mix(from[key], to[key], way);
+  // Beside the screen it swings out a little more.
+  const wrist = from.wrist.clone().lerp(to.wrist, way), beside = clamp(1 - wrist.z / 2);
+  wrist.add(V((.45 + .7 * beside) * far, .5 + .2 * far, .5 * far).multiplyScalar(up));
+  // The elbow comes in only when the hand is well before the screen, and goes out first.
+  const out = mix(from.out, to.out, takes ? ease((s - .4) / .6) : ease(s / .6));
+  return { wrist, out, inward: all('inward'), forward: all('forward'), open: all('open') + (takes ? 1.1 * ease(Math.min(s / .4, (1 - s) / .12)) : 0), flat: all('flat') };
 }
 /** Joy over a hand that was won. */
 export const GLAD = 1.7;

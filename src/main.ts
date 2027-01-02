@@ -8,7 +8,7 @@ import { entryOf } from './records';
 import { backupName, handOver, merge, MOST_BYTES, readBackup, writeBackup } from './backup';
 import { addableOn, keepOffline, switchOver } from './offline';
 import { finalPanel, resultPanel } from './result';
-import { addRecord, clearRecords, loadRecords, loadSession, loadSettings, saveRecords, saveSession, saveSettings, type Session, type Settings } from './store';
+import { addRecord, clearRecords, loadRecords, loadSession, loadSettings, saveRecords, saveSession, saveSettings, speedOf, type Session, type Settings } from './store';
 import { mountScorePreview, SCORE_PANEL } from './scorePreview';
 import { NEXT, PAUSE } from './scene/flight';
 import { TableScene } from './scene/table';
@@ -214,6 +214,8 @@ function write(html: string) {
 function render() {
   const { game, canAct, selected } = practice, panel = panels.at(-1);
   stage.classList.toggle('at-home', view === 'home');
+  // The deal has its own time.
+  if (scene) scene.pace = dealing === null ? pace() : 1;
   scene?.wait(view === 'table' && dealing === null && !panel && !score.open && !shout && (canAct || !!practice.claim));
   if (view === 'home') { write(panel ? `<div class="veil"></div>${panelPage(panel)}` : `<div class="veil"></div>${homePage(loadSession(), loadRecords(), fresh ? 'fresh' : addable)}`); return; }
   const indicators = doraIndicators(game).map(t => t.kind), best = advice(), auto = practice.autoWin || practice.quiet || practice.autoThrow;
@@ -236,7 +238,7 @@ function render() {
   if (now !== up.calls) up = { calls: now, since: performance.now() };
   // While the tiles are dealt, the table runs by itself.
   if (dealing !== null) { place(); return; }
-  if (scene) { scene.pace = PACES[settings.speed]; scene.sync(game, selected); } else place();
+  if (scene) { scene.sync(game, selected); } else place();
 }
 /** Lays the buttons of the hand and the names over their places in the picture. */
 function place() {
@@ -281,15 +283,17 @@ function place() {
 const PUT_DOWN = { duration: 260, arc: .26 };
 const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 /** Waits while the others play, as long as the learner likes it. */
-const beat = (ms: number) => pause(ms * { slow: 1.7, normal: 1, fast: .45 }[settings.speed]);
-/** How long the robots take for a move. */
-const PACES = { slow: 1.5, normal: 1, fast: .6 } as const;
+const beat = (ms: number) => pause(ms * pace());
+/** Waits for something to be read or seen. It gets shorter in a fast game, but not longer in a slow one. */
+const glimpse = (ms: number) => pause(ms * Math.min(1, pace()));
+/** How long the robots take, where all times are given for twice the leisurely speed. */
+const pace = () => 2 / settings.speed;
 /** Shows what a player calls out for a moment. */
-async function callOut(seat: Seat, text: string, ms: number) {
+async function callOut(seat: Seat, text: string, ms: number, wait = glimpse) {
   const said = shout = { seat, text };
   render();
   news(`${SEAT_NAMES[seat]}、${text}`);
-  await beat(ms);
+  await wait(ms);
   if (shout === said) shout = null;
 }
 /** Lets the last move be seen, and then shows the result, unless something else is being read. */
@@ -307,7 +311,7 @@ async function end(token: number) {
     banner = { title: result.mangan.length ? '流し満貫' : REASONS[result.reason], text: result.reason === 'wall' && !result.mangan.length ? '山がなくなりました' : '' };
     render();
     news(ending(practice.game));
-    await beat(1300);
+    await glimpse(1300);
     if (token !== run) return;
     banner = null;
   }
@@ -323,7 +327,7 @@ function newSet(before: Game, game: Game): { seat: Seat; text: string } | null {
 }
 /** The tiles go to the table by themselves, while the call is shown. */
 async function showSet({ seat, text }: { seat: Seat; text: string }, token: number) {
-  await callOut(seat, text, 1000);
+  await callOut(seat, text, 1000, seat === 0 ? glimpse : beat);
   if (token === run) render();
 }
 /** Plays the others, one move after the other, until the learner can choose. */
@@ -332,7 +336,7 @@ async function play(token: number) {
   while (token === run && !practice.canAct && !practice.claim && !practice.finished) {
     const before = practice.game, draws = before.phase === 'draw';
     // After riichi the own tile goes by itself, but not before it was seen.
-    if (before.phase === 'discard' && before.turn === 0) { await beat(420); if (token !== run) return; }
+    if (before.phase === 'discard' && before.turn === 0) { await glimpse(420); if (token !== run) return; }
     const from = draws ? scene?.poseOf('wall-' + nextSlot(before)) : null;
     const hands = draws ? null : new Map(before.players[before.turn]!.hand.map(t => [t.id, scene?.poseOf('hand-' + t.id) ?? null]));
     practice.advance();
@@ -351,7 +355,7 @@ async function play(token: number) {
       if (token === run && !practice.canAct && !practice.finished) await beat(90);
     } else {
       const thrown = game.players[before.turn]!.river.at(-1)!;
-      await Promise.all([scene?.fly(hands!.get(thrown.id) ?? null, 'river-' + thrown.id, { ...PUT_DOWN, by: before.turn }), beat(declared ? 1000 : 400)]);
+      await Promise.all([scene?.fly(hands!.get(thrown.id) ?? null, 'river-' + thrown.id, { ...PUT_DOWN, by: before.turn }), glimpse(declared ? 1000 : 400)]);
       if (before.turn !== 0 && token === run) await beat(PAUSE);
       if (declared) { shout = null; if (token === run) render(); }
     }
@@ -450,7 +454,7 @@ async function throwChosen() {
   keep();
   render();
   news(`${title(chosen)}を捨て${declares ? 'てリーチし' : ''}ました。`);
-  await Promise.all([scene?.fly(from, 'river-' + chosen.id, PUT_DOWN), beat(declares ? 900 : 400)]);
+  await Promise.all([scene?.fly(from, 'river-' + chosen.id, PUT_DOWN), glimpse(declares ? 900 : 400)]);
   if (token !== run) return;
   shout = null;
   await play(token);
@@ -530,7 +534,7 @@ function choice(name: string, value: string) {
   if (name === 'length') change({ options: { ...options, length: value as Options['length'] } });
   else if (name === 'level') change({ options: { ...options, level: value as Level } });
   else if (name === 'red' || name === 'doubleRon') change({ options: { ...options, rules: { ...options.rules, [name]: yes } } });
-  else if (name === 'speed') change({ speed: value as Settings['speed'] });
+  else if (name === 'speed') change({ speed: speedOf(value) });
   else if (name === 'tips' || name === 'readings' || name === 'deal') change({ [name]: yes });
 }
 const actions: Record<string, (button: HTMLElement) => void> = {

@@ -245,7 +245,7 @@ export class TableScene {
     this.keepMoving();
   }
   /** The learner has won: applause from everybody. */
-  cheer(times = 4) { if (!this.still) { this.robots.cheer(times, 1.25 / this.pace, performance.now()); this.keepMoving(); } }
+  cheer(times = 4) { if (!this.still) { this.robots.cheer(times, 1.25 / Math.min(1, this.pace), performance.now()); this.keepMoving(); } }
   glad(seat: Seat) { if (!this.still) { this.robots.glad(seat, performance.now()); this.keepMoving(); } }
   private keepMoving() { if (!this.frame) this.frame = requestAnimationFrame(this.step); }
   private step = (now: number) => {
