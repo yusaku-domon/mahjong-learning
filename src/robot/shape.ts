@@ -35,7 +35,7 @@ export const SIDES: readonly Side[] = ['right', 'left'];
 export const BONES: readonly string[] = ['mount', 'support', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];
 
 /** What a part is made of: color, metalness and roughness. */
-export const PAINTS = { black: [0x171a20, .65, .3], edge: [0x30353d, .65, .3], dark: [0x0b0e12, .35, .42], steel: [0x656c75, .8, .28], rubber: [0x171b20, .05, .8], cup: [0xb8432f, 0, .6] } as const;
+export const PAINTS = { black: [0x171a20, .65, .3], edge: [0x30353d, .65, .3], dark: [0x0b0e12, .35, .42], steel: [0x656c75, .8, .28], rubber: [0x171b20, .05, .8] } as const;
 type Paint = keyof typeof PAINTS;
 export type Part = Readonly<{ bone: string; paint: Paint; geometry: BufferGeometry }>;
 type Point = readonly [number, number, number];
@@ -269,7 +269,7 @@ function arm(k: Kit, side: Side) {
   on('cupRod').rod(V(0, -.125, 0), V(0, .15, 0), .036, 'edge', 16);
   on('cup').rod(V(0, -.13, 0), V(0, .15, 0), .024, 'steel', 14);
   const folds = [[.02, -.115], [.042, -.118], [.046, -.128], [.034, -.136], [.056, -.147], [.040, -.157], [.058, -.166], [.078, -CUP.lip], [.066, -CUP.lip], [.03, -.168], [0, -.166]] as const;
-  k.add('cup', new LatheGeometry(folds.map(([r, y]) => new Vector2(r, y)).reverse(), 24));
+  k.add('rubber', new LatheGeometry(folds.map(([r, y]) => new Vector2(r, y)).reverse(), 24));
   FINGERS.forEach((f, i) => {
     on('hand').ball(.04, 'black', fingerRoot(f), 14);
     on(`upper${i}`).rod(V(0, -FINGER.upper / 2, 0), V(0, FINGER.upper / 2, 0), .032, 'edge', 12);
