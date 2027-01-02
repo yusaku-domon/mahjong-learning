@@ -11,9 +11,6 @@ export const SHOULDER = new Vector3(1.10, -.18, -.72), OUTSIDE = new Vector3(2.9
 /** The hinge at the top of the lower support, where the support ends, and that end as the body sees it. */
 const ASIDE = .176, LOW = -1.35;
 export const ANCHOR = new Vector3(-.88 + ASIDE, 2.15 + LOW, -1.65), SUPPORT = new Vector3(.704, -1.704, -.16), BACK = new Vector3(0, .02, -1.85);
-/** The neck between the plate and the ball: how thick it is, by the distance from the plate. The collar on it is the thickest part near the ball. */
-const NECK = [[.225, 0], [.215, .03], [.165, .065], [.125, .12], [.102, .2], [.092, .3], [.092, .5]] as const;
-export const COLLAR = .118;
 /** The cables under the unit behind the screen: where each leaves it, where it goes back in, and how low it hangs. */
 const LEADS = [{ from: -.06, to: .33, low: -.94 }, { from: -.29, to: .53, low: -1.03 }, { from: -.52, to: .73, low: -1.12 }] as const;
 /** The roots of the fingers on the hand, and to which side of a tile each goes. */
@@ -90,18 +87,28 @@ function head(k: Kit) {
   k.rounded(1.12, .68, .12, .06, 'black', -.19, .02, -.98);
   for (const x of [-.68, .3]) for (const y of [-.25, .29]) k.screw(x, y, -1.06);
   for (let i = 0; i < 8; i++) { k.box(.39, .025, .025, 'dark', .59, -.38 + i * .1, -.97); k.box(.035, .16, .42, 'edge', -.68 + i * .19, .55, -.61); }
-  // The plate with four bolts, and the neck with the ball that the support holds. The head turns around that ball.
+  // The plate with four bolts, and the short fork that the support holds.
   k.rounded(1.02, .8, .075, .045, 'black', 0, .02, -1.14);
   for (const x of [-.38, .38]) for (const y of [-.24, .28]) {
     k.rod(V(x, y, -1.035), V(x, y, -1.235), .038, 'black');
     k.rod(V(x, y, -1.225), V(x, y, -1.255), .047, 'steel');
     k.box(.046, .009, .006, 'dark', x, y, -1.259);
   }
-  const out = (from: number, to: number) => [V(0, BACK.y, from), V(0, BACK.y, to)] as const;
-  k.rod(...out(-1.17, -1.225), .27, 'edge', 32);
-  k.add('black', new LatheGeometry(NECK.map(([r, y]) => new Vector2(r, y)), 28), new Matrix4().compose(V(0, BACK.y, -1.22), new Quaternion().setFromUnitVectors(UP, V(0, 0, -1)), V(1, 1, 1)));
-  k.rod(...out(-1.5, -1.55), COLLAR, 'edge', 28);
-  k.ball(.205, 'steel', BACK, 32);
+  k.rod(V(0, .02, -1.19), V(0, .02, -1.29), .215, 'edge', 24);
+  k.rod(V(0, .02, -1.285), V(0, .02, -1.31), .175, 'black', 24);
+  k.rounded(.36, .23, .20, .035, 'black', 0, .02, -1.37);
+  k.rod(V(0, -.10, -1.4), V(0, .14, -1.4), .12, 'black');
+  for (const x of [-.18, .18]) {
+    const a = V(x, .02, -1.40), b = V(x, .02, -1.85);
+    k.rounded(.07, a.distanceTo(b), .19, .034, 'black', 0, 0, 0, along(a, b));
+    k.rod(V(x - .017, .02, -1.46), V(x + .017, .02, -1.46), .065, 'edge');
+  }
+  k.rod(V(-.235, .02, -1.85), V(.235, .02, -1.85), .13, 'black');
+  for (const side of [-1, 1]) {
+    k.rod(V(side * .23, .02, -1.85), V(side * .252, .02, -1.85), .068, 'steel');
+    k.rod(V(side * .252, .02, -1.85), V(side * .257, .02, -1.85), .029, 'dark');
+  }
+  k.cable([[-.12, .12, -1.31], [-.30, .14, -1.5], [-.30, .02, -1.9], [-.13, .10, -2.05]], .035);
   // The first link of each arm does not move against the head.
   for (const side of [1, -1]) {
     const over = (v: Vector3) => V(v.x * side, v.y, v.z), a = over(SHOULDER), b = over(OUTSIDE), lower = V(0, -.08, -.04);
@@ -140,30 +147,24 @@ function mount(k: Kit) {
 /** The slanted arm between the bar and the head. It turns a little around its upper end. */
 function support(k: Kit) {
   k.bone = 'support';
-  const length = SUPPORT.length(), end = length / 2;
-  for (const side of [-1, 1]) { k.rod(V(0, 0, side * .17), V(0, 0, side * .184), .062, 'steel'); k.rod(V(0, 0, side * .185), V(0, 0, side * .19), .024, 'dark'); }
-  k.rod(V(0, 0, -.17), V(0, 0, .17), .145, 'black');
-  // The cup around the ball of the head. It opens away from the arm and toward the neck, so that the neck has room to turn.
-  const cup = new Quaternion().setFromUnitVectors(UP, SUPPORT.clone().normalize().negate().add(V(0, 0, -1)).normalize());
-  k.add('black', new SphereGeometry(.235, 36, 18, 0, Math.PI * 2, 0, Math.PI / 2), new Matrix4().compose(SUPPORT, cup, V(1, 1, 1)));
-  k.add('edge', new TorusGeometry(.222, .018, 10, 40), new Matrix4().compose(SUPPORT, cup.clone().multiply(new Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2)), V(1, 1, 1)));
-  // From here on, +y is down the arm.
-  k.frame.copy(along(V(0, 0, 0), SUPPORT));
-  const start = V(-.11, 0, -.2);
-  k.ball(.06, 'black', start.applyMatrix4(k.frame.clone().invert()), 16);
-  // The cable lies on the back of the arm and goes into it above the ball.
-  k.cable([[start.x, start.y, start.z], [0, -end * .68, -.19], [0, -end * .5, -.155], [0, 0, -.15], [0, end * .24, -.155], [0, end * .36, -.19], [0, end * .45, -.18], [0, end * .48, -.1]], .032);
-  k.rod(V(0, end * .48, -.1), V(0, end * .48, -.145), .052, 'steel');
-  k.rod(V(0, end - .36, 0), V(0, end - .16, 0), .135, 'black', 28);
-  k.rod(V(0, end - .30, 0), V(0, end - .26, 0), .15, 'edge', 28);
-  k.rounded(.20, length - .30, .16, .055, 'black', 0, -.15, 0);
-  k.rounded(.30, length - .47, .19, .055, 'black', 0, -.085, 0);
-  for (const side of [-1, 1]) {
-    k.rounded(.255, length - .60, .017, .04, 'edge', 0, -.085, side * .109);
-    k.rounded(.032, length * .48, .008, .014, 'dark', 0, -.085, side * .122);
+  const length = SUPPORT.length();
+  for (const at of [V(0, 0, 0), SUPPORT]) {
+    const z = (d: number) => at.clone().add(V(0, 0, d));
+    k.rod(z(-.17), z(.17), .145, 'black');
+    for (const side of [-1, 1]) { k.rod(z(side * .17), z(side * .184), .062, 'steel'); k.rod(z(side * .185), z(side * .19), .024, 'dark'); }
   }
-  k.rod(V(0, end * .5, .119), V(0, end * .5, .133), .033, 'steel');
-  for (const y of [-end * .5, end * .16]) k.box(.14, .06, .075, 'black', 0, y, -.15);
+  k.cable([[-.11, 0, -.2], [-.14, -.28, -.23], [.24, -1.12, -.24], [SUPPORT.x - .13, SUPPORT.y + .08, SUPPORT.z - .2]], .035);
+  // Joints where this cable meets the one of the bar and the one of the head.
+  for (const at of [V(-.11, 0, -.2), SUPPORT.clone().add(V(-.13, .08, -.2))]) k.ball(.06, 'black', at, 16);
+  k.frame.copy(along(V(0, 0, 0), SUPPORT));
+  k.rounded(.20, length, .16, .055, 'black', 0, 0, 0);
+  k.rounded(.30, length - .30, .19, .055, 'black', 0, 0, 0);
+  for (const side of [-1, 1]) {
+    k.rounded(.255, length - .43, .017, .04, 'edge', 0, 0, side * .109);
+    k.rounded(.032, length * .48, .008, .014, 'dark', 0, -.015, side * .122);
+    k.rod(V(0, length * .29, side * .119), V(0, length * .29, side * .133), .033, 'steel');
+  }
+  for (const y of [-length * .25, length * .25]) k.box(.20, .06, .045, 'black', 0, y, -.16);
   k.frame.identity();
 }
 /** A link of an arm, upright around its middle, a little thicker toward the middle. */
