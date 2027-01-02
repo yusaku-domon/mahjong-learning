@@ -61,11 +61,11 @@ function head(k: Kit) {
   k.rounded(4.61, 2.51, .025, .065, 'dark', 0, 0, .131);
   k.rounded(4.58, 2.48, .22, .1, 'black', 0, 0, -.19);
   for (let y = -1.02; y <= 1.03; y += .255) k.rounded(3.95, .045, .035, .02, 'edge', 0, y, -.315);
-  k.rounded(1.85, 1.14, .5, .09, 'edge', 0, -.04, -.59);
-  k.rounded(1.65, .98, .09, .06, 'black', 0, -.04, -.88);
+  // The unit and the plates on it get smaller step by step, all around the middle of the fork.
+  k.rounded(1.85, 1.26, .5, .09, 'edge', 0, BACK.y, -.59);
+  k.rounded(1.65, 1.10, .09, .06, 'black', 0, BACK.y, -.88);
   for (let i = 0; i < 6; i++) k.box(.07, .19, .38, 'edge', -.72 + i * .16, -.66, -.6);
-  for (let i = 0; i < 7; i++) k.box(.5, .025, .018, 'dark', .4, -.36 + i * .1, -.94);
-  for (const x of [-.73, .73]) for (const y of [-.44, .36]) k.rod(V(x, y, -.94), V(x, y, -.965), .045, 'steel');
+  for (const x of [-.73, .73]) for (const y of [-.44, .48]) k.rod(V(x, y, -.94), V(x, y, -.965), .045, 'steel');
   // Three cables, each from a plug on the back of the unit to a socket under it, one loop inside the other.
   k.rounded(.66, .13, .34, .03, 'black', .53, -.655, -.66);
   for (const { from, to, low } of LEADS) {
@@ -84,11 +84,10 @@ function head(k: Kit) {
     k.add('black', new SphereGeometry(.2475, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2), at(new Quaternion().setFromUnitVectors(UP, V(-side, 0, 0))));
     k.add('edge', new TorusGeometry(.2385, .0135, 8, 32), at(new Quaternion().setFromAxisAngle(UP, Math.PI / 2)));
   }
-  k.rounded(1.12, .68, .12, .06, 'black', -.19, .02, -.98);
-  for (const x of [-.68, .3]) for (const y of [-.25, .29]) k.screw(x, y, -1.06);
-  for (let i = 0; i < 8; i++) { k.box(.39, .025, .025, 'dark', .59, -.38 + i * .1, -.97); k.box(.035, .16, .42, 'edge', -.68 + i * .19, .55, -.61); }
+  k.rounded(1.22, .84, .12, .06, 'black', 0, BACK.y, -.98);
+  for (let i = 0; i < 8; i++) { for (const x of [-.72, .72]) k.box(.12, .025, .025, 'edge', x, -.33 + i * .1, -.94); k.box(.035, .16, .42, 'edge', -.665 + i * .19, .67, -.61); }
   // The plate with four bolts, and the short fork that the support holds.
-  k.rounded(1.02, .8, .075, .045, 'black', 0, .02, -1.14);
+  k.rounded(1.02, .68, .075, .045, 'black', 0, BACK.y, -1.14);
   for (const x of [-.38, .38]) for (const y of [-.24, .28]) {
     k.rod(V(x, y, -1.035), V(x, y, -1.235), .038, 'black');
     k.rod(V(x, y, -1.225), V(x, y, -1.255), .047, 'steel');
