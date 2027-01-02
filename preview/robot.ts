@@ -7,6 +7,7 @@ import { straight } from '../src/robot/shape';
 import { SEATED } from '../src/scene/robots';
 import { ROBOT } from '../src/scene/view';
 import { carryCard, CARRY_LENGTH, Cards, fan, FAN_LENGTH, type Trial } from './cards';
+import { relaxed } from './poses';
 import { PLACES } from './seats';
 import './robots.css';
 
@@ -15,9 +16,10 @@ const CLAPS = 6, TURN = 6, PAUSE = .8;
 type Gestures = typeof SEATED;
 /** In the game the hands are smaller, and the gestures pass over the tiles. */
 const HANDS = { game: { label: '対局と同じ', size: ROBOT.hand, gestures: SEATED }, full: { label: '元のデザイン', size: 1, gestures: { clap } } } as const;
-/** `cards` also tells what the cards do, and goes on between two rounds. */
-const MOVES: Record<string, { label: string; length: number; at?: (t: number, g: Gestures) => Pose; cards?: (t: number, hand: number) => Trial }> = {
+/** With `beside` the picture has two halves, and the right one shows that pose. `cards` also tells what the cards do, and goes on between two rounds. */
+const MOVES: Record<string, { label: string; length: number; at?: (t: number, g: Gestures) => Pose; beside?: Pose; cards?: (t: number, hand: number) => Trial }> = {
   rest: { label: '止まる', length: 0, at: () => rest },
+  poses: { label: 'ポーズ比べ', length: 0, at: () => rest, beside: relaxed },
   nod: { label: '頷く', length: NOD, at: t => nod(t) },
   glance: { label: '見る', length: GLANCE, at: t => glance(t, 1) },
   glad: { label: '喜ぶ', length: GLAD, at: t => glad(t) },
@@ -73,7 +75,7 @@ const state: State = { ...kept() };
 addEventListener('pagehide', () => { try { sessionStorage.setItem(KEPT, JSON.stringify(state)); } catch { /* A private window may not keep anything. */ } });
 
 const app = document.querySelector<HTMLElement>('#app')!;
-app.innerHTML = `<main id="stage"><canvas aria-label="ロボット1体。ドラッグで回り、ホイールで大きさが変わります"></canvas><span id="load">ドラッグで回転、ホイールで拡大</span></main><div class="bar"><div class="set time"><button id="play"></button><input type="range" min="0" step="0.01" aria-label="時間"><span id="clock"></span></div>${Object.entries(SETS).map(([name, [label, all]]) =>
+app.innerHTML = `<main id="stage"><canvas aria-label="ロボット1体。ドラッグで回り、ホイールで大きさが変わります"></canvas><strong class="half">今のポーズ</strong><strong class="half">おすすめのポーズ</strong><span id="load">ドラッグで回転、ホイールで拡大</span></main><div class="bar"><div class="set time"><button id="play"></button><input type="range" min="0" step="0.01" aria-label="時間"><span id="clock"></span></div>${Object.entries(SETS).map(([name, [label, all]]) =>
   `<div class="set" role="group" aria-label="${label}"><span>${label}</span>${Object.entries(all).map(([value, one]) => `<button data-set="${name}" data-value="${value}">${one.label}</button>`).join('')}</div>`).join('')}</div>`;
 const stage = app.querySelector<HTMLElement>('#stage')!, canvas = app.querySelector('canvas')!, bar = app.querySelector<HTMLElement>('.bar')!, slider = bar.querySelector('input')!, play = bar.querySelector<HTMLButtonElement>('#play')!, clock = bar.querySelector('#clock')!;
 
@@ -90,8 +92,8 @@ world.add(cards.group);
 
 /** A motion is followed by a short rest before it starts again. */
 const lengthOf = () => { const { length } = MOVES[state.move]!; return length && length + PAUSE; };
-function show() {
-  const move = MOVES[state.move]!, { gestures } = HANDS[state.hand], robot = robots[state.hand], trial = move.cards?.(state.time < move.length ? state.time : 0, HANDS[state.hand].size) ?? null, pose = trial?.pose ?? (move.at && state.time < move.length ? move.at(state.time, gestures) : rest), { eyes, blink } = EYES[state.eyes]!;
+function show(beside?: Pose) {
+  const move = MOVES[state.move]!, { gestures } = HANDS[state.hand], robot = robots[state.hand], trial = move.cards?.(state.time < move.length ? state.time : 0, HANDS[state.hand].size) ?? null, pose = beside ?? trial?.pose ?? (move.at && state.time < move.length ? move.at(state.time, gestures) : rest), { eyes, blink } = EYES[state.eyes]!;
   for (const r of Object.values(robots)) r.group.visible = r === robot;
   robot.rig.pose(pose);
   cards.show(trial, robot.rig);
@@ -111,6 +113,7 @@ function press() {
   play.textContent = state.playing ? '止める' : '動かす';
   play.disabled = slider.disabled = !lengthOf();
   slider.max = String(lengthOf());
+  stage.classList.toggle('halves', !!MOVES[state.move]!.beside);
   world.background = new THREE.Color(GROUNDS[state.ground].color);
 }
 bar.addEventListener('click', event => {
@@ -138,15 +141,23 @@ canvas.addEventListener('pointermove', e => {
 });
 for (const name of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(name, e => { fingers.delete(e.pointerId); });
 canvas.addEventListener('wheel', e => { e.preventDefault(); closer(Math.exp(e.deltaY * .001)); }, { passive: false });
-new ResizeObserver(() => { const { clientWidth: w, clientHeight: h } = stage; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }).observe(stage);
+new ResizeObserver(() => { const { clientWidth: w, clientHeight: h } = stage; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); }).observe(stage);
 
 let last = 0;
 renderer.setAnimationLoop(t => {
   const dt = Math.min(.1, (t - last) / 1000), whole = lengthOf();
   last = t;
   if (state.playing && whole) state.time = (state.time + dt) % whole;
-  show();
-  aim();
-  renderer.render(world, camera);
+  const { beside } = MOVES[state.move]!, { clientWidth: w, clientHeight: h } = stage, halves = beside ? [undefined, beside] : [undefined], wide = w / halves.length;
+  camera.aspect = wide / h;
+  camera.updateProjectionMatrix();
+  renderer.setScissorTest(halves.length > 1);
+  halves.forEach((pose, i) => {
+    renderer.setViewport(i * wide, 0, wide, h);
+    renderer.setScissor(i * wide, 0, wide, h);
+    show(pose);
+    aim();
+    renderer.render(world, camera);
+  });
 });
 press();
