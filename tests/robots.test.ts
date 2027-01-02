@@ -272,3 +272,37 @@ describe('the rail on the ceiling', () => {
     }
   });
 });
+describe('on the rail, the robots', () => {
+  const rides = (robots: SeatRobots) => robots.players.map((_, i) => rig(robots, i + 1).root.position.x), middle = (robots: SeatRobots, i: number) => rig(robots, i + 1).bones.body!.getWorldPosition(new Vector3());
+  it('go toward their tile, and the neighbor that they come near to goes away from them', () => {
+    let own = 0, given = 0, still = 0;
+    play(2027, (robots, { seat }, tile, u) => {
+      const all = rides(robots);
+      for (const r of all) expect(Math.abs(r)).toBeLessThan(.45);
+      if (!seat || u !== 1) return;
+      const at = robots.players[seat - 1]!.robot.group.worldToLocal(tile.position.clone()).x, ride = all[seat - 1]!;
+      if (Math.abs(ride) < .1) still++; else if (Math.abs(at) > 1) { own++; expect(Math.sign(ride)).toBe(Math.sign(at)); }
+      all.forEach((r, i) => {
+        if (i === seat - 1 || Math.abs(r) < .05 || Math.abs(ride) < .16) return;
+        robots.group.updateMatrixWorld(true);
+        const away = middle(robots, i).distanceTo(middle(robots, seat - 1));
+        robots.players[i]!.robot.rig.root.position.x = 0;
+        robots.group.updateMatrixWorld(true);
+        expect(away).toBeGreaterThan(middle(robots, i).distanceTo(middle(robots, seat - 1)));
+        given++;
+      });
+    });
+    expect([own > 10, given > 3, still > 3], `${own} ${given} ${still}`).toEqual([true, true, true]);
+  });
+  it('come back to their places', () => {
+    const robots = new SeatRobots(), tile = new Object3D(), { from, to } = [...steps(5)].filter(s => s.seat === 2).sort((a, b) => Math.abs(b.from.position.x + b.to.position.x) - Math.abs(a.from.position.x + a.to.position.x))[0]!;
+    carry(tile, from, to, LIFT, .5, true);
+    robots.take(2, [tile], [{ position: to.position, quaternion: to.rotation, scale: to.scale }], 1000, 100);
+    for (let now = 1000; now < 1600; now += FRAME) robots.update(now);
+    expect(rides(robots).filter(r => Math.abs(r) > .05)).toHaveLength(2);
+    robots.release(tile, 1600);
+    for (let now = 1600; now < 3600; now += FRAME) robots.update(now);
+    expect(rides(robots)).toEqual([0, 0, 0]);
+    expect(robots.update(3600)).toEqual({ more: false, changed: false });
+  });
+});

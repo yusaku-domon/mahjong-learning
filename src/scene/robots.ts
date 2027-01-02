@@ -30,6 +30,8 @@ function ledge({ x, z }: THREE.Vector3): number {
 /** The rail that all three hang from goes around the table behind them, seen from the middle of the table in the size of the robots. */
 const BEHIND = ROBOT.z / ROBOT.scale - POLE.z;
 export const TRACK = around({ wide: BEHIND, back: -BEHIND, front: 3.6, bend: 1.6 });
+/** How a robot rides along the rail toward its tile: so much of the way, at most `most`. A neighbor that it comes near to, by `from` or more, gives way by `give` of that. `time` is how soon they get there, in seconds. */
+const RIDE = { share: .17, most: .4, from: .16, give: .6, time: .17 } as const;
 /** How far a hand keeps from the corners of the table while all are dealt tiles. */
 const ASIDE = 1;
 /** The nearest place on the own side of the table, seen from the seat. There no hand gets in the way of a neighbor. */
@@ -53,6 +55,11 @@ class Player {
   private gesture: Gesture | null = null;
   /** How long a hand takes to go back. */
   back = BACK;
+  /** How far it rides for its own tile, and what it does for a neighbor that comes near. */
+  lean = 0;
+  yields: { ride: number; looks: number } | null = null;
+  private ride = 0;
+  private speed = 0;
   constructor(readonly seat: Exclude<Seat, 0>, look: RobotLook) {
     const { group } = this.robot = new Robot(look, new Screen(), ROBOT.hand);
     group.position.set(...atSeat(seat, 0, ROBOT.y, ROBOT.z));
@@ -73,11 +80,11 @@ class Player {
     });
     const middle = all.reduce((sum, { at }) => sum.add(at), new THREE.Vector3()).divideScalar(all.length), deep = Math.max(...all.map(({ at, deep }) => Math.abs(at.z - middle.z) + deep)), top = Math.max(...all.map(({ at, high }) => at.y + high), ...load.map(({ position }) => (ledge(position) - ROBOT.y) / ROBOT.scale));
     // While all are dealt tiles, several at a time, each hand keeps to its side. A tile is held by its upper edge, as the tiles beside it leave no room for fingers.
-    const { x, z } = load.length > 1 ? ownSide(middle) : middle, wanted = new THREE.Vector3(x * (side === 'right' ? 1 : -1), top + HOLD * ROBOT.hand, z), out = Math.max(1.6, Math.min(2.8, wanted.x + 2.55)), slide = workSlide(wanted, out), nearest = within(wanted, out, slide), away = nearest.distanceTo(wanted);
+    const { x, z } = load.length > 1 ? ownSide(middle) : middle, wanted = new THREE.Vector3((x - this.ride) * (side === 'right' ? 1 : -1), top + HOLD * ROBOT.hand, z), out = Math.max(1.6, Math.min(2.8, wanted.x + 2.55)), slide = workSlide(wanted, out), nearest = within(wanted, out, slide), away = nearest.distanceTo(wanted);
     // A hand that does not get there stays above what lies on the table.
     const wrist = away ? within(nearest.add(new THREE.Vector3(0, Math.min(.5, away * .7), 0)), out, slide) : nearest;
     // A tile that is too far away comes to the hand, or is tossed the rest of the way.
-    return { pose: { wrist, out, inward: 0, forward: 0, twist: 0, open: gripFor(deep / ROBOT.hand + .1 * Math.min(1, away / .3)), flat: 0, cup: 0, slide }, away, x: middle.x };
+    return { pose: { wrist, out, inward: 0, forward: 0, twist: 0, open: gripFor(deep / ROBOT.hand + .1 * Math.min(1, away / .3)), flat: 0, cup: 0, slide }, away, x: middle.x - this.ride };
   }
   /** Lets a hand go for tiles, and then follow them. */
   take(load: readonly THREE.Object3D[], to: readonly Placed[], now: number, lasts: number) {
@@ -87,10 +94,14 @@ class Player {
     this.calm(now);
     for (const one of SIDES) if (this.arms[one].load) this.send(one, null, now, this.back);
     this.send(side, load, now, lasts);
+    // While all are dealt tiles, everyone stays in place.
+    const x = [load, to].reduce((sum, tiles) => sum + this.grasp(tiles, side).x + this.ride, 0) / 2;
+    this.lean = load.length > 1 ? 0 : Math.max(-RIDE.most, Math.min(RIDE.most, x * RIDE.share));
   }
+  get holds() { return SIDES.some(side => this.arms[side].load !== null); }
   private send(side: Side, load: Arm['load'], now: number, lasts: number) { Object.assign(this.arms[side], { from: this.arms[side].shown, began: now, lasts, load }); }
   /** Lets go of tiles that have arrived. */
-  release(tile: THREE.Object3D, now: number) { for (const side of SIDES) if (this.arms[side].load?.at(-1) === tile) this.send(side, null, now, this.back); }
+  release(tile: THREE.Object3D, now: number) { for (const side of SIDES) if (this.arms[side].load?.at(-1) === tile) { this.send(side, null, now, this.back); this.lean = 0; } }
   /** Does something by itself. What it did before ends where it is. */
   act(at: Gesture['at'], length: number, now: number, pace = 1, words = false) {
     if (this.gesture) for (const side of SIDES) if (!this.arms[side].load) this.send(side, null, now, this.back);
@@ -112,6 +123,16 @@ class Player {
     if (g && t >= g.length) this.gesture = null;
     const pose = this.gesture ? this.gesture.at(Math.max(0, t)) : rest, goal = headOf(pose);
     let more = this.gesture !== null, changed = false;
+    // The body comes first, as the hands hold on to their tiles wherever it is.
+    const wanted = this.lean || (this.yields?.ride ?? 0);
+    if (this.ride !== wanted || this.speed) {
+      const pull = 2 / (RIDE.time * Math.max(.6, this.back / BACK)), gap = this.ride - wanted, push = (this.speed + pull * gap) * dt, fade = Math.exp(-pull * dt);
+      this.ride = wanted + (gap + push) * fade;
+      this.speed = (this.speed - pull * push) * fade;
+      if (Math.abs(this.ride - wanted) < .0005 && Math.abs(this.speed) < .005) { this.ride = wanted; this.speed = 0; } else more = true;
+      changed = true;
+    }
+    if (this.yields && !this.gesture) Object.assign(goal, { yaw: .05 * this.yields.looks, gaze: 26 * this.yields.looks });
     for (const side of SIDES) {
       const arm = this.arms[side], sign = side === 'right' ? 1 : -1, s = arm.lasts ? Math.min(1, (now - arm.began) / arm.lasts) : 1, held = arm.load && this.grasp(arm.load, side), to = held?.pose ?? pose.arms[side];
       const between = s < 1 ? across(arm.from, to, s, held !== null) : null, next = between ? { ...between, wrist: within(between.wrist, between.out, between.slide) } : to;
@@ -133,7 +154,7 @@ class Player {
   }
   private show(blink: number, words: number | null = null) {
     const { pitch, yaw, swing, happy, gaze, y } = this.head;
-    this.robot.rig.pose({ pitch, yaw, swing, arms: { right: this.arms.right.shown, left: this.arms.left.shown }, eyes: rest.eyes });
+    this.robot.rig.pose({ pitch, yaw, swing, ride: this.ride, arms: { right: this.arms.right.shown, left: this.arms.left.shown }, eyes: rest.eyes });
     this.robot.screen.show({ happy, gaze, y }, blink, words);
   }
 }
@@ -172,6 +193,11 @@ export class SeatRobots {
   /** Whether more is to come, and whether a new picture is needed. */
   update(now: number): { more: boolean; changed: boolean } {
     while (this.due !== null && now >= this.due) { const { seat, at, length } = WAITING[this.waits!.next++]!; const p = this.of(seat); if (p && !p.busy(now)) p.act(at, length, now); }
+    // Along the rail the seats go from the left of the learner (3) to the right (1).
+    for (const p of this.players) {
+      const comes = p.holds ? undefined : this.players.find(q => Math.abs(q.lean) >= RIDE.from && q.seat - Math.sign(q.lean) === p.seat);
+      p.yields = comes ? { ride: comes.lean * RIDE.give, looks: -Math.sign(comes.lean) } : null;
+    }
     const dt = Math.min(.1, (now - this.last) / 1000), all = this.players.map(p => p.update(now, dt));
     this.last = now;
     return { more: all.some(a => a.more), changed: all.some(a => a.changed) };
