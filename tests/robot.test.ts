@@ -2,7 +2,7 @@ import { Box3, Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { LYING, PLACES, SEATS, TABLE, TILE } from '../preview/seats';
 import { bend, HOLD } from '../src/robot/arm';
-import { clap, clapLength, cross, crossLength, glance, GLANCE, nod, NOD, GLAD, glad, rest, slide, SLIDE, turn, WAITING, type Pose } from '../src/robot/motion';
+import { clap, clapLength, cross, crossLength, glance, GLANCE, nod, NOD, GLAD, glad, rest, slide, SLIDE, turn, WAITING, wrist, WRIST, type Pose } from '../src/robot/motion';
 import { Rig } from '../src/robot/robot';
 import { ANCHOR, BACK, BONES, joined, LINK, OUTSIDE, partsOf, SHOULDER, SIDES, SUPPORT, type Side } from '../src/robot/shape';
 import { gap, gapToBox, HEAD, rodsOf, type Rod } from './rods';
@@ -12,7 +12,7 @@ const set = (pose: Pose) => { rig.pose(pose); rig.root.updateMatrixWorld(true); 
 const at = (bone: string, p = V(0, 0, 0)) => rig.bones[bone]!.localToWorld(p.clone());
 /** Every motion, with its length. */
 const MOTIONS: readonly (readonly [string, number, (t: number) => Pose])[] = [
-  ['nod', NOD, t => nod(t)], ['glance left', GLANCE, t => glance(t, -1)], ['glance right', GLANCE, t => glance(t, 1)], ['glad', GLAD, t => glad(t)], ['slide', SLIDE, t => slide(t)], ['cross', crossLength(1.8), t => cross(t)], ['clap', clapLength(4), t => clap(t, 4)],
+  ['nod', NOD, t => nod(t)], ['glance left', GLANCE, t => glance(t, -1)], ['glance right', GLANCE, t => glance(t, 1)], ['glad', GLAD, t => glad(t)], ['slide', SLIDE, t => slide(t)], ['wrist', WRIST, t => wrist(t)], ['cross', crossLength(1.8), t => cross(t)], ['clap', clapLength(4), t => clap(t, 4)],
   ...SIDES.map(side => [`turn ${side}`, TURN, (t: number) => turn(t, TURN, side, PLACES).pose] as const),
 ];
 const through = (length: number, each: (t: number) => void, step = FRAME) => { for (let t = 0; t <= length + step / 2; t += step) each(t); };

@@ -28,8 +28,8 @@ export const FINGERS = [{ x: -.105, side: 1 }, { x: .105, side: 1 }, { x: 0, sid
 export const fingerRoot = ({ x, side }: typeof FINGERS[number]): Vector3 => new Vector3(x, -.055, side * .1);
 
 /** What a hand is made of. */
-export const HAND = ['hand', 'cupRod', 'cup', ...FINGERS.flatMap((_, i) => [`upper${i}`, `lower${i}`, `joint${i}`, `pad${i}`])] as const;
-const ARM = ['slide', 'first', 'rod', 'upper', 'upperRod', 'fore', 'foreRod', 'elbow', 'wrist', ...HAND] as const;
+export const HAND = ['yoke', 'wrist', 'hand', 'cupRod', 'cup', ...FINGERS.flatMap((_, i) => [`upper${i}`, `lower${i}`, `joint${i}`, `pad${i}`])] as const;
+const ARM = ['slide', 'first', 'rod', 'upper', 'upperRod', 'fore', 'foreRod', 'elbow', ...HAND] as const;
 export type Side = 'right' | 'left';
 export const SIDES: readonly Side[] = ['right', 'left'];
 export const BONES: readonly string[] = ['mount', 'support', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];
@@ -258,12 +258,23 @@ function arm(k: Kit, side: Side) {
   // The other two links are made the same way, a little thinner toward the hand.
   for (const name of ['upper', 'fore'] as const) {
     tube(on(name), .09, LINK.min - .25, THICK[name]);
-    piston(on(`${name}Rod`), .15 - LINK.min, 0, THICK[name]);
+    piston(on(`${name}Rod`), .15 - LINK.min, name === 'fore' ? -.03 : 0, THICK[name]);
   }
   on('elbow').ball(.11875, 'black');
-  on('wrist').ball(.10625, 'black');
-  const palm = [[0, -.10], [.13, -.10], [.155, -.07], [.155, -.025], [.135, .045], [.105, .11], [.085, .18], [.075, .24], [0, .25]] as const;
+  // The wrist bends around a bolt (x) between two cheeks. They turn on the end of the arm (y), and the hand turns on the neck below the bolt.
+  on('yoke').rod(V(0, -.20, 0), V(0, -.125, 0), .1, 'edge', 28);
+  for (const side of [-1, 1]) {
+    k.rod(V(side * .07, 0, 0), V(side * .106, 0, 0), .082, 'black', 24);
+    k.rounded(.036, .15, .15, .012, 'black', side * .088, -.075, 0);
+    k.bolt(V(side * .106, 0, 0), V(side, 0, 0), .034);
+  }
+  on('wrist').rod(V(-.066, 0, 0), V(.066, 0, 0), .07, 'edge', 24);
+  k.rod(V(0, -.085, 0), V(0, 0, 0), .05, 'steel', 20);
+  const palm = [[0, -.10], [.13, -.10], [.155, -.07], [.155, -.025], [.135, .045], [.11, .085], [.098, .09], [0, .09]] as const;
   on('hand').add('black', new LatheGeometry(palm.map(([r, y]) => new Vector2(r, y)), 24));
+  // The ring that the hand turns with. Its notches show how far.
+  k.rod(V(0, .088, 0), V(0, .12, 0), .092, 'edge', 28);
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; k.rod(V(.085 * Math.cos(a), .104, .085 * Math.sin(a)), V(.096 * Math.cos(a), .104, .096 * Math.sin(a)), .011, 'steel', 8); }
   k.rod(V(0, -.118, 0), V(0, -.098, 0), .062, 'steel', 20);
   // Two rods, one in the other, and a cup with two folds, which gives way when it meets a card.
   on('cupRod').rod(V(0, -.125, 0), V(0, .15, 0), .036, 'edge', 16);

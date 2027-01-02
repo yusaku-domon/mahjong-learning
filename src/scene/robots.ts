@@ -21,7 +21,7 @@ const high = (y: number) => (y - ROBOT.y) / ROBOT.scale;
 /** All three clap at once, so the hands rise close to the screen, away from the neighbors. */
 export const SEATED = gestures({ hand: ROBOT.hand, right: [high(1), 2.05], left: [high(.7), 1.8], up: 0, clap: { y: high(.75), out: 2.2, via: [new THREE.Vector3(2.85, .8, .3), new THREE.Vector3(1.1, high(1.6), 2)] } });
 const WAITING = waiting(SEATED.cross);
-const same = (a: ArmPose, b: ArmPose) => a === b || a.wrist.distanceTo(b.wrist) < 1e-5 && (['out', 'inward', 'forward', 'open', 'flat', 'cup', 'slide'] as const).every(key => Math.abs(a[key] - b[key]) < 1e-5);
+const same = (a: ArmPose, b: ArmPose) => a === b || a.wrist.distanceTo(b.wrist) < 1e-5 && (['out', 'inward', 'forward', 'twist', 'open', 'flat', 'cup', 'slide'] as const).every(key => Math.abs(a[key] - b[key]) < 1e-5);
 /** The height that the fingers keep over a place: a wall is two tiles high, also beside its last one. */
 function ledge({ x, z }: THREE.Vector3): number {
   const off = Math.abs(Math.max(Math.abs(x), Math.abs(z)) - WALL.z);
@@ -74,7 +74,7 @@ class Player {
     // A hand that does not get there stays above what lies on the table.
     const wrist = away ? within(nearest.add(new THREE.Vector3(0, Math.min(.5, away * .7), 0)), out, slide) : nearest;
     // A tile that is too far away comes to the hand, or is tossed the rest of the way.
-    return { pose: { wrist, out, inward: 0, forward: 0, open: gripFor(deep / ROBOT.hand + .1 * Math.min(1, away / .3)), flat: 0, cup: 0, slide }, away, x: middle.x };
+    return { pose: { wrist, out, inward: 0, forward: 0, twist: 0, open: gripFor(deep / ROBOT.hand + .1 * Math.min(1, away / .3)), flat: 0, cup: 0, slide }, away, x: middle.x };
   }
   /** Lets a hand go for tiles, and then follow them. */
   take(load: readonly THREE.Object3D[], to: readonly Placed[], now: number, lasts: number) {

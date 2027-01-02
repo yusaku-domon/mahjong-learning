@@ -43,9 +43,11 @@ export class Rig {
     const lay = (bone: Bone, a: Vector3, b: Vector3) => { bone.position.copy(a).add(b).multiplyScalar(.5); bone.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); };
     // A tube begins at one joint, and the rod that slides in it at the next one.
     (['upper', 'fore'] as const).forEach((name, i) => { const a = nodes[i]!, b = nodes[i + 1]!; on(name).position.copy(a); on(`${name}Rod`).position.copy(b); for (const bone of [name, `${name}Rod`]) on(bone).quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); });
-    on('elbow').position.copy(nodes[1]!); on('wrist').position.copy(nodes[2]!);
+    on('elbow').position.copy(nodes[1]!);
     // The hand keeps its direction toward the table, however the head turns.
     const turned = back.multiply(new Quaternion().setFromAxisAngle(Z, -sign * pose.inward)).multiply(new Quaternion().setFromAxisAngle(X, -pose.forward));
+    this.wrist(on('yoke'), on('wrist'), nodes[2]!, nodes[2]!.clone().sub(nodes[1]!).normalize(), turned);
+    turned.multiply(new Quaternion().setFromAxisAngle(UP, sign * pose.twist));
     const hand = on('hand'), into = (v: Vector3) => v.multiplyScalar(this.hand).applyQuaternion(turned).add(hand.position);
     hand.quaternion.copy(turned);
     hand.position.copy(new Vector3(0, -PALM * this.hand, 0).applyQuaternion(turned).add(nodes[2]!));
@@ -55,6 +57,18 @@ export class Rig {
       lay(on(`upper${i}`), a!, b!); lay(on(`lower${i}`), b!, c!);
       on(`joint${i}`).position.copy(b!); on(`pad${i}`).position.copy(c!);
     });
+  }
+  /** Turns the cheeks of the wrist so that the bolt between them lies across both the arm, which comes along `down`, and the hand. */
+  private wrist(yoke: Bone, neck: Bone, at: Vector3, down: Vector3, hand: Quaternion) {
+    const up = UP.clone().applyQuaternion(hand), across = X.clone().applyQuaternion(hand), bolt = up.clone().cross(down), bent = bolt.length();
+    // Both sides of the bolt look the same, so either one will do. With a straight wrist any bolt fits, and then it stays with the hand.
+    if (bolt.dot(across) < 0) bolt.negate();
+    bolt.addScaledVector(across, .15 * (1 - bent) ** 2 + 1e-6);
+    for (const [bone, y] of [[yoke, down], [neck, up]] as const) {
+      const x = bolt.clone().addScaledVector(y, -bolt.dot(y)).normalize();
+      bone.position.copy(at);
+      bone.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(x, y, x.clone().cross(y)));
+    }
   }
 }
 

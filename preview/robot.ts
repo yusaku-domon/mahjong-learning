@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { clap, clapLength, cross, crossLength, glad, GLAD, glance, GLANCE, nod, NOD, rest, slide, SLIDE, turn, type Eyes, type Pose } from '../src/robot/motion';
+import { clap, clapLength, cross, crossLength, glad, GLAD, glance, GLANCE, nod, NOD, rest, slide, SLIDE, turn, wrist, WRIST, type Eyes, type Pose } from '../src/robot/motion';
 import { Robot, RobotLook } from '../src/robot/robot';
 import { blinkAt, Screen } from '../src/robot/screen';
 import { SEATED } from '../src/scene/robots';
@@ -21,6 +21,7 @@ const MOVES: Record<string, { label: string; length: number; at?: (t: number, g:
   glance: { label: '見る', length: GLANCE, at: t => glance(t, 1) },
   glad: { label: '喜ぶ', length: GLAD, at: t => glad(t) },
   cross: { label: '腕組み', length: crossLength(1.8), at: (t, g) => g.cross(t) },
+  wrist: { label: '手首を回す', length: WRIST, at: t => wrist(t) },
   slide: { label: '肩のスライド', length: SLIDE, at: t => slide(t) },
   turn: { label: '牌を取る', length: TURN, at: t => turn(t, TURN, 'right', PLACES).pose },
   carry: { label: 'カードを運ぶ', length: CARRY_LENGTH, cards: carryCard },
@@ -36,6 +37,7 @@ const VIEWS: Record<string, { label: string; at: readonly [number, number, numbe
   top: { label: '上', at: [0, 0, -1.7], yaw: 0, pitch: Math.PI / 2 - .001, size: [6.8, 5] },
   face: { label: '顔', at: [0, -.92, .1], yaw: 0, pitch: 0, size: [5.2, 3] },
   hand: { label: '手元', at: [2.976, -.25, 0], yaw: .5, pitch: .1, size: [1.5, 1.5] },
+  wrist: { label: '手首', at: [1.7, -1.05, 2.1], yaw: .5, pitch: .1, size: [1.7, 1.5] },
   cards: { label: 'カード', at: [0, -1.95, 2], yaw: .35, pitch: .42, size: [5.6, 3.4] },
   rail: { label: '肩のレール', at: [0, -1.25, -.7], yaw: Math.PI, pitch: -.1, size: [4.2, 2.6] },
   support: { label: '支持アーム', at: [-.05, .05, -1.5], yaw: Math.PI, pitch: .05, size: [3.4, 3] },
