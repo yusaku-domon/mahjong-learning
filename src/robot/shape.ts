@@ -11,6 +11,8 @@ export const SHOULDER = new Vector3(1.10, -.18, -.72), OUTSIDE = new Vector3(2.9
 /** The hinge at the top of the lower support, where the support ends, and that end as the body sees it. */
 const ASIDE = .176, LOW = -1.35;
 export const ANCHOR = new Vector3(-.88 + ASIDE, 2.15 + LOW, -1.65), SUPPORT = new Vector3(.704, -1.704, -.16), BACK = new Vector3(0, .02, -1.85);
+/** The cables under the unit behind the screen: where each leaves it, where it goes back in, and how low it hangs. */
+const LEADS = [{ from: -.06, to: .33, low: -.94 }, { from: -.29, to: .53, low: -1.03 }, { from: -.52, to: .73, low: -1.12 }] as const;
 /** The roots of the fingers on the hand, and to which side of a tile each goes. */
 export const FINGERS = [{ x: -.105, side: 1 }, { x: .105, side: 1 }, { x: 0, side: -1 }] as const;
 export const fingerRoot = ({ x, side }: typeof FINGERS[number]): Vector3 => new Vector3(x, -.055, side * .1);
@@ -61,12 +63,16 @@ function head(k: Kit) {
   for (let y = -1.02; y <= 1.03; y += .255) k.rounded(3.95, .045, .035, .02, 'edge', 0, y, -.315);
   k.rounded(1.85, 1.14, .5, .09, 'edge', 0, -.04, -.59);
   k.rounded(1.65, .98, .09, .06, 'black', 0, -.04, -.88);
-  for (let i = 0; i < 10; i++) k.box(.07, .19, .38, 'edge', -.72 + i * .16, -.66, -.6);
+  for (let i = 0; i < 6; i++) k.box(.07, .19, .38, 'edge', -.72 + i * .16, -.66, -.6);
   for (let i = 0; i < 7; i++) k.box(.5, .025, .018, 'dark', .4, -.36 + i * .1, -.94);
   for (const x of [-.73, .73]) for (const y of [-.44, .36]) k.rod(V(x, y, -.94), V(x, y, -.965), .045, 'steel');
-  for (let i = 0; i < 3; i++) {
-    k.box(.16, .07, .035, 'dark', -.52 + i * .23, -.43, -.95);
-    k.cable([[-.52 + i * .23, -.46, -.96], [-.52 + i * .23, -.78, -1.03], [.1 + i * .14, -.88, -.85], [.22 + i * .12, -.65, -.6]], .025);
+  // Three cables, each from a plug on the back of the unit to a socket under it, one loop inside the other.
+  k.rounded(.66, .13, .34, .03, 'black', .53, -.655, -.66);
+  for (const { from, to, low } of LEADS) {
+    k.box(.13, .13, .07, 'edge', from, -.47, -.955);
+    k.rod(V(from, -.52, -.955), V(from, -.58, -.955), .042, 'steel');
+    k.rod(V(to, -.71, -.69), V(to, -.79, -.69), .05, 'steel');
+    k.cable([[from, -.56, -.955], [from, low + .12, -.955], [from + .12, low, -.88], [to - .12, low, -.77], [to, low + .1, -.69], [to, -.77, -.69]], .027);
   }
   for (const side of [-1, 1]) {
     k.rounded(1.18, 1.94, .035, .07, 'black', side * 1.64, 0, -.342);
@@ -81,11 +87,6 @@ function head(k: Kit) {
   k.rounded(1.12, .68, .12, .06, 'black', -.19, .02, -.98);
   for (const x of [-.68, .3]) for (const y of [-.25, .29]) k.screw(x, y, -1.06);
   for (let i = 0; i < 8; i++) { k.box(.39, .025, .025, 'dark', .59, -.38 + i * .1, -.97); k.box(.035, .16, .42, 'edge', -.68 + i * .19, .55, -.61); }
-  for (let i = 0; i < 3; i++) {
-    const x = .36 + i * .15;
-    k.rod(V(x, -.56, -.69), V(x, -.7, -.69), .055, 'steel');
-    k.cable([[x, -.69, -.69], [x + .04, -.88, -.74], [x - .12, -.99, -.92], [-.32 + i * .13, -.78, -1.06]], .028);
-  }
   // The plate with four bolts, and the short fork that the support holds.
   k.rounded(1.02, .8, .075, .045, 'black', 0, .02, -1.14);
   for (const x of [-.38, .38]) for (const y of [-.24, .28]) {
@@ -107,7 +108,7 @@ function head(k: Kit) {
     k.rod(V(side * .23, .02, -1.85), V(side * .252, .02, -1.85), .068, 'steel');
     k.rod(V(side * .252, .02, -1.85), V(side * .257, .02, -1.85), .029, 'dark');
   }
-  k.cable([[-.12, .12, -1.31], [-.30, .14, -1.5], [-.30, .02, -1.9], [-.13, .04, -2.05]], .025);
+  k.cable([[-.12, .12, -1.31], [-.30, .14, -1.5], [-.30, .02, -1.9], [-.13, .10, -2.05]], .035);
   // The first link of each arm does not move against the head.
   for (const side of [1, -1]) {
     const over = (v: Vector3) => V(v.x * side, v.y, v.z), a = over(SHOULDER), b = over(OUTSIDE), lower = V(0, -.08, -.04);
@@ -153,6 +154,8 @@ function support(k: Kit) {
     for (const side of [-1, 1]) { k.rod(z(side * .17), z(side * .184), .062, 'steel'); k.rod(z(side * .185), z(side * .19), .024, 'dark'); }
   }
   k.cable([[-.11, 0, -.2], [-.14, -.28, -.23], [.24, -1.12, -.24], [SUPPORT.x - .13, SUPPORT.y + .08, SUPPORT.z - .2]], .035);
+  // Joints where this cable meets the one of the bar and the one of the head.
+  for (const at of [V(-.11, 0, -.2), SUPPORT.clone().add(V(-.13, .08, -.2))]) k.ball(.06, 'black', at, 16);
   k.frame.copy(along(V(0, 0, 0), SUPPORT));
   k.rounded(.20, length, .16, .055, 'black', 0, 0, 0);
   k.rounded(.30, length - .30, .19, .055, 'black', 0, 0, 0);

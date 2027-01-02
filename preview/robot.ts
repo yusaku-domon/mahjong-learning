@@ -29,6 +29,7 @@ const VIEWS: Record<string, { label: string; at: readonly [number, number, numbe
   top: { label: '上', at: [0, 0, -1.7], yaw: 0, pitch: Math.PI / 2 - .001, size: [6.8, 5] },
   face: { label: '顔', at: [0, -.92, .1], yaw: 0, pitch: 0, size: [5.2, 3] },
   hand: { label: '手元', at: [2.976, -.25, 0], yaw: .5, pitch: .1, size: [1.5, 1.5] },
+  cables: { label: 'ケーブル', at: [.05, -1.6, -.9], yaw: Math.PI, pitch: 0, size: [2.6, 1.7] },
 };
 const EYES: Record<string, { label: string; eyes: Partial<Eyes> | null; blink: number | null }> = {
   auto: { label: '動きに合わせる', eyes: null, blink: null }, open: { label: 'ふつう', eyes: { happy: 0 }, blink: 1 }, happy: { label: '笑顔', eyes: { happy: 1 }, blink: 1 }, shut: { label: '閉じる', eyes: { happy: 0 }, blink: .06 },
