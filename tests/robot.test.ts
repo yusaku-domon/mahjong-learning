@@ -2,9 +2,9 @@ import { Box3, Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { LYING, PLACES, SEATS, TABLE, TILE } from '../preview/seats';
 import { bend, HOLD, middle } from '../src/robot/arm';
-import { bored, BORED, clap, clapLength, glance, GLANCE, lost, LOST, nod, NOD, ponder, PONDER, ready, READY, ride, RIDE, GLAD, glad, rest, slide, SLIDE, turn, WAITING, wrist, WRIST, type Pose } from '../src/robot/motion';
+import { bored, BORED, clap, clapLength, glance, GLANCE, lost, LOST, nod, NOD, peer, PEER, ponder, PONDER, ready, READY, ride, RIDE, GLAD, glad, rest, slide, SLIDE, startle, STARTLE, turn, WAITING, wrist, WRIST, type Pose } from '../src/robot/motion';
 import { Rig } from '../src/robot/robot';
-import { ANCHOR, BACK, BONES, ELBOW_CABLE, joined, LINK, OUTSIDE, partsOf, SHOULDER, shoulderAt, SIDES, SUPPORT, WRIST_CABLE, type Side } from '../src/robot/shape';
+import { BACK, BONES, ELBOW_CABLE, joined, LINK, OUTSIDE, partsOf, SHOULDER, shoulderAt, SIDES, WRIST_CABLE, type Side } from '../src/robot/shape';
 import { gap, gapToBox, HEAD, rodsOf, type Rod } from './rods';
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z), rig = new Rig(), FRAME = 1 / 60, TURN = 6;
@@ -12,7 +12,7 @@ const set = (pose: Pose) => { rig.pose(pose); rig.root.updateMatrixWorld(true); 
 const at = (bone: string, p = V(0, 0, 0)) => rig.bones[bone]!.localToWorld(p.clone());
 /** Every motion, with its length. */
 const MOTIONS: readonly (readonly [string, number, (t: number) => Pose])[] = [
-  ['nod', NOD, t => nod(t)], ['glance left', GLANCE, t => glance(t, -1)], ['glance right', GLANCE, t => glance(t, 1)], ['glad', GLAD, t => glad(t)], ['slide', SLIDE, t => slide(t)], ['ride', RIDE, t => ride(t)], ['ponder', PONDER, t => ponder(t)], ['ponder left', PONDER, t => ponder(t, 'left', 1)], ['ready', READY, t => ready(t)], ['lost', LOST, t => lost(t)], ['bored', BORED, t => bored(t)], ['bored left', BORED, t => bored(t, 'left')], ['wrist', WRIST, t => wrist(t)], ['clap', clapLength(4), t => clap(t, 4)],
+  ['nod', NOD, t => nod(t)], ['glance left', GLANCE, t => glance(t, -1)], ['glance right', GLANCE, t => glance(t, 1)], ['glad', GLAD, t => glad(t)], ['slide', SLIDE, t => slide(t)], ['ride', RIDE, t => ride(t)], ['ponder', PONDER, t => ponder(t)], ['peer', PEER, t => peer(t)], ['startle', STARTLE, t => startle(t)], ['ponder left', PONDER, t => ponder(t, 'left', 1)], ['ready', READY, t => ready(t)], ['lost', LOST, t => lost(t)], ['bored', BORED, t => bored(t)], ['bored left', BORED, t => bored(t, 'left')], ['wrist', WRIST, t => wrist(t)], ['clap', clapLength(4), t => clap(t, 4)],
   ...SIDES.map(side => [`turn ${side}`, TURN, (t: number) => turn(t, TURN, side, PLACES).pose] as const),
 ];
 const through = (length: number, each: (t: number) => void, step = FRAME) => { for (let t = 0; t <= length + step / 2; t += step) each(t); };
@@ -68,7 +68,7 @@ describe.each(MOTIONS)('the motion %s', (_, length, pose) => {
         expect(wrist.distanceTo(still)).toBeLessThan(1e-6);
         for (const key of Object.keys(usual) as (keyof typeof usual)[]) expect(others[key], key).toBeCloseTo(usual[key], 6);
       }
-      for (const n of [end.pitch, end.yaw, end.swing, end.roll ?? 0, end.ride ?? 0, end.eyes.lid ?? 0, end.eyes.slant ?? 0, end.eyes.dots ?? 0, end.eyes.happy, end.eyes.gaze, end.eyes.y]) expect(Math.abs(n)).toBeLessThan(1e-6);
+      for (const n of [end.pitch, end.yaw, end.swing, end.roll ?? 0, end.ride ?? 0, ...Object.values(end.hang ?? {}), end.eyes.lid ?? 0, end.eyes.slant ?? 0, end.eyes.dots ?? 0, end.eyes.happy, end.eyes.gaze, end.eyes.y]) expect(Math.abs(n)).toBeLessThan(1e-6);
     }
   });
   it('keeps the cables of elbow and wrist clear of the joints and the screen', () => {
@@ -95,24 +95,35 @@ describe.each(MOTIONS)('the motion %s', (_, length, pose) => {
       before = now;
     });
   });
-  it('keeps the head on its support', () => {
-    through(length, t => { set(pose(t)); expect(at('body', BACK).distanceTo(at('support', SUPPORT))).toBeLessThan(1e-9); expect(at('support').sub(rig.root.position).distanceTo(ANCHOR)).toBeLessThan(1e-9); }, .1);
+  it('keeps the head on its support, whose rods neither leave their tubes nor run into them', () => {
+    through(length, t => {
+      set(pose(t));
+      for (const part of ['body', 'fork']) expect(at(part, BACK).distanceTo(at('foot'))).toBeLessThan(1e-9);
+      // From where the tube begins, `mouth` is its end. The rod is `long`, and its cap ends `cap` before the joint.
+      for (const [from, to, mouth, long, cap] of [['high', 'firstRod', 1.06, 1.1, .42], ['knee', 'secondRod', .58, .78, .405]] as const) {
+        const far = at(from).distanceTo(at(to));
+        expect(far - cap, `${to} at ${t.toFixed(2)}`).toBeGreaterThan(mouth + .011);
+        expect(far - long, `${to} at ${t.toFixed(2)}`).toBeLessThan(mouth - .02);
+      }
+      // The joint stays below the mouth of the pole.
+      expect(at('drop', V(0, .54, 0)).distanceTo(at('sway'))).toBeGreaterThan(3.28 - 2.385);
+    }, .05);
   });
   it('keeps the arms out of each other, the head, the support and the table', () => {
     const low = { arms: 9, head: 9, support: 9, table: 9 };
     let when = 0;
     through(length, t => {
       set(pose(t));
-      const [right, left] = SIDES.map(armOf) as [Rod[], Rod[]], into = rig.bones.body!.matrixWorld.clone().invert(), hold: Rod = [at('support'), at('support', SUPPORT), .17];
+      const [right, left] = SIDES.map(armOf) as [Rod[], Rod[]], into = rig.bones.body!.matrixWorld.clone().invert(), holds: Rod[] = [[at('drop'), at('drop', V(0, 1, 0)), .24], [at('high'), at('hip'), .25], [at('hip', V(0, .2, 0)), at('knee'), .277], [at('knee'), at('ankle'), .2], [at('ankle'), at('foot'), .2]];
       for (const a of right) for (const b of left) { const g = gap(a, b); if (g < low.arms) { low.arms = g; when = t; } }
       // The upper link begins right beside the head.
-      for (const a of [...right.slice(1), ...left.slice(1)]) { low.head = Math.min(low.head, ...HEAD.map(box => gapToBox(a, box, into))); low.support = Math.min(low.support, gap(a, hold)); low.table = Math.min(low.table, Math.min(a[0].y, a[1].y) - a[2] - TABLE.top); }
+      for (const a of [...right.slice(1), ...left.slice(1)]) { low.head = Math.min(low.head, ...HEAD.map(box => gapToBox(a, box, into))); low.support = Math.min(low.support, ...holds.map(hold => gap(a, hold))); low.table = Math.min(low.table, Math.min(a[0].y, a[1].y) - a[2] - TABLE.top); }
     }, 1 / 30);
     expect(low.arms, `at ${when}`).toBeGreaterThan(-.002);
     for (const key of ['head', 'support', 'table'] as const) expect(low[key], key).toBeGreaterThan(.02);
   });
 });
-describe('what is done in the game', () => it.each([['ponder', PONDER, ponder], ['ready', READY, ready], ['lost', LOST, lost], ['glad', GLAD, glad], ['bored', BORED, bored]] as const)('moves the arms the same backward, so that it can be cut short: %s', (_, length, pose) => {
+describe('what is done in the game', () => it.each([['ponder', PONDER, ponder], ['ready', READY, ready], ['lost', LOST, lost], ['glad', GLAD, glad], ['bored', BORED, bored], ['peer', PEER, peer]] as const)('moves the arms the same backward, so that it can be cut short: %s', (_, length, pose) => {
   for (let t = 0; t <= length / 2; t += .05) for (const side of SIDES) {
     const a = pose(t).arms[side], b = pose(length - t).arms[side];
     expect(a.wrist.distanceTo(b.wrist), `at ${t}`).toBeLessThan(1e-6);
@@ -195,7 +206,7 @@ describe('waiting', () => it('begins with a rest, and then has one robot after t
   expect(WAITING[0]!.from).toBeGreaterThanOrEqual(5);
   const pauses = WAITING.slice(1).map((w, i) => w.from - WAITING[i]!.from - WAITING[i]!.length);
   pauses.forEach((p, i) => expect(p).toBeGreaterThan(pauses[i - 1] ?? 2));
-  expect(new Set(WAITING.map(w => w.seat + w.says)).size).toBe(12);
+  expect(new Set(WAITING.map(w => w.seat + w.says)).size).toBe(15);
   WAITING.slice(1).forEach((w, i) => expect(w.seat).not.toBe(WAITING[i]!.seat));
 }));
 describe('the shoulder', () => it('is where the first link begins', () => { expect(SHOULDER.x).toBeLessThan(OUTSIDE.x); }));

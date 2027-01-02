@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { Seat } from '../core/game';
 import { gripFor, HOLD, within, workSlide } from '../robot/arm';
-import { clapLength, gestures, glad, GLAD, lost, LOST, over as across, ready, READY, rest, WAITING, type ArmPose, type Pose } from '../robot/motion';
+import { clapLength, gestures, glad, GLAD, lost, LOST, over as across, ready, READY, rest, startle, STARTLE, WAITING, type ArmPose, type Pose } from '../robot/motion';
 import { Robot, RobotLook } from '../robot/robot';
 import { blinkAt, Screen } from '../robot/screen';
-import { around, POLE, SIDES, type Side } from '../robot/shape';
+import { POLE } from '../robot/hold';
+import { around, SIDES, type Side } from '../robot/shape';
 import { atSeat, TILE, WALL } from './layout';
 import { ROBOT } from './view';
 
@@ -12,16 +13,17 @@ import { ROBOT } from './view';
 type Placed = Readonly<{ position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }>;
 /** What an arm does: it goes from where it was to its goal, and stays there. The goal may move, like a tile that is carried. */
 type Arm = { from: ArmPose; began: number; lasts: number; load: readonly THREE.Object3D[] | null; shown: ArmPose };
-type Gesture = { at: (t: number) => Pose; length: number; began: number; pace: number; words: boolean };
+/** A `sudden` one is not the same backward, so it just ends when it is cut short. */
+type Gesture = { at: (t: number) => Pose; length: number; began: number; pace: number; words: boolean; sudden: boolean };
 /** All that the head does, and from where on a difference no longer shows. */
-const ENOUGH = { pitch: .0005, yaw: .0005, roll: .0005, swing: .0005, happy: .01, gaze: .3, y: .3, lid: .005, slant: .01, dots: .05, aside: .01 } as const, HEAD = Object.keys(ENOUGH) as (keyof typeof ENOUGH)[];
+const ENOUGH = { pitch: .0005, yaw: .0005, roll: .0005, swing: .0005, happy: .01, gaze: .3, y: .3, lid: .005, slant: .01, dots: .05, aside: .01, lift: .0005, side: .0005, reach: .0005, sway: .0002 } as const, HEAD = Object.keys(ENOUGH) as (keyof typeof ENOUGH)[];
 type Head = Record<keyof typeof ENOUGH, number>;
 const HALF = TILE.map(n => n / 2 / ROBOT.scale), BACK = 420;
 /** How high a wrist is that passes over the tiles on the table. */
 const high = (y: number) => (y - ROBOT.y) / ROBOT.scale;
 /** All three clap at once, so the elbows stay close enough to the screen to keep away from the neighbors. */
 export const SEATED = gestures({ hand: ROBOT.hand, clap: { y: high(.6), out: 2.65, via: [new THREE.Vector3(2.95, -.3, 1.3), new THREE.Vector3(2, high(1.1), 2.2)] } });
-const same = (a: ArmPose, b: ArmPose) => a === b || a.wrist.distanceTo(b.wrist) < 1e-5 && (['out', 'inward', 'forward', 'twist', 'open', 'flat', 'cup', 'slide'] as const).every(key => Math.abs(a[key] - b[key]) < 1e-5);
+const same = (a: ArmPose, b: ArmPose) => a === b || a.wrist.distanceTo(b.wrist) < 1e-5 && (['out', 'inward', 'forward', 'twist', 'open', 'flat', 'cup', 'slide', 'along'] as const).every(key => Math.abs(a[key] - b[key]) < 1e-5);
 /** The height that the fingers keep over a place: a wall is two tiles high, also beside its last one. */
 function ledge({ x, z }: THREE.Vector3): number {
   const off = Math.abs(Math.max(Math.abs(x), Math.abs(z)) - WALL.z);
@@ -43,7 +45,7 @@ function ownSide(at: THREE.Vector3): THREE.Vector3 {
 }
 /** Whether tiles lie where the hand of a player does. */
 const near = (tiles: readonly Placed[]) => tiles.some(({ position: { x, z } }) => Math.max(Math.abs(x), Math.abs(z)) > WALL.z + .2);
-const headOf = ({ pitch, yaw, roll = 0, swing, eyes }: Pose): Head => ({ pitch, yaw, roll, swing, lid: 0, slant: 0, dots: 0, aside: 0, ...eyes });
+const headOf = ({ pitch, yaw, roll = 0, swing, hang, eyes }: Pose): Head => ({ pitch, yaw, roll, swing, lid: 0, slant: 0, dots: 0, aside: 0, lift: 0, side: 0, reach: 0, sway: 0, ...hang, ...eyes });
 /** The same hand with less than half a turn in its wrist, so that it does not spin on its way back. */
 const unwound = (arm: ArmPose): ArmPose => ({ ...arm, twist: arm.twist - 2 * Math.PI * Math.round(arm.twist / (2 * Math.PI)) });
 
@@ -86,7 +88,7 @@ class Player {
     // A hand that does not get there stays above what lies on the table.
     const wrist = away ? within(nearest.add(new THREE.Vector3(0, Math.min(.5, away * .7), 0)), out, slide) : nearest;
     // A tile that is too far away comes to the hand, or is tossed the rest of the way.
-    return { pose: { wrist, out, inward: 0, forward: 0, twist: 0, open: gripFor(deep / ROBOT.hand + .1 * Math.min(1, away / .3)), flat: 0, cup: 0, slide }, away, x: middle.x - this.ride };
+    return { pose: { wrist, out, inward: 0, forward: 0, twist: 0, open: gripFor(deep / ROBOT.hand + .1 * Math.min(1, away / .3)), flat: 0, cup: 0, slide, along: 0 }, away, x: middle.x - this.ride };
   }
   /** Lets a hand go for tiles, and then follow them. */
   take(load: readonly THREE.Object3D[], to: readonly Placed[], now: number, lasts: number) {
@@ -105,16 +107,23 @@ class Player {
   /** Lets go of tiles that have arrived. */
   release(tile: THREE.Object3D, now: number) { for (const side of SIDES) if (this.arms[side].load?.at(-1) === tile) { this.send(side, null, now, this.back); this.lean = 0; } }
   /** Does something by itself. What it did before ends where it is. */
-  act(at: Gesture['at'], length: number, now: number, pace = 1, words = false) {
-    if (this.gesture) for (const side of SIDES) if (!this.arms[side].load) this.send(side, null, now, this.back);
-    this.gesture = { at, length, began: now, pace, words };
+  act(at: Gesture['at'], length: number, now: number, pace = 1, words = false, sudden = false) {
+    this.stop(now);
+    this.gesture = { at, length, began: now, pace, words, sudden };
   }
+  private stop(now: number) {
+    if (this.gesture) for (const side of SIDES) if (!this.arms[side].load) this.send(side, null, now, this.back);
+    this.gesture = null;
+  }
+  /** Whether nothing keeps it from being startled: a tile in its hand, or what it does already. */
+  get free() { return !this.holds && (!this.gesture || this.gesture.pace > 2); }
   /** Whether a hand has work to do, or comes back from it. */
   busy(now: number) { return SIDES.some(side => this.arms[side].load !== null || now < this.arms[side].began + this.arms[side].lasts); }
   /** Ends a gesture soon. The arms do the same backward in each one, so it goes back from where it is. */
   calm(now: number) {
     const g = this.gesture;
     if (!g || g.pace > 2) return;
+    if (g.sudden) { this.stop(now); return; }
     const t = (now - g.began) / 1000 * g.pace;
     g.began = now - Math.max(t, g.length - t) * 1000 / 3;
     g.pace = 3;
@@ -157,8 +166,8 @@ class Player {
     return { more: more || blink < 1, changed: changed || blink < 1 || words !== null };
   }
   private show(blink: number, words: number | null = null) {
-    const { pitch, yaw, roll, swing, ...eyes } = this.head;
-    this.robot.rig.pose({ pitch, yaw, roll, swing, ride: this.ride, arms: { right: this.arms.right.shown, left: this.arms.left.shown }, eyes: rest.eyes });
+    const { pitch, yaw, roll, swing, lift, side, reach, sway, ...eyes } = this.head;
+    this.robot.rig.pose({ pitch, yaw, roll, swing, ride: this.ride, hang: { lift, side, reach, sway }, arms: { right: this.arms.right.shown, left: this.arms.left.shown }, eyes: rest.eyes });
     this.robot.screen.show(eyes, blink, words);
   }
 }
@@ -195,8 +204,11 @@ export class SeatRobots {
   idle(now: number) { return this.waits !== null && !this.players.some(p => p.busy(now)); }
   cheer(times: number, pace: number, now: number) { this.wait(false, now); this.players.forEach((p, i) => p.act(t => SEATED.clap(t, times), clapLength(times), now + i * 90, pace, true)); }
   glad(seat: Seat, now: number) { this.wait(false, now); this.of(seat)?.act(glad, GLAD, now); }
-  /** Has declared riichi, and leans over the table. */
-  ready(seat: Seat, now: number) { this.of(seat)?.act(ready, READY, now); }
+  /** Has declared riichi, and leans over the table. The others are startled, one a little after the other. */
+  ready(seat: Seat, now: number) {
+    this.wait(false, now);
+    for (const p of this.players) if (p.seat === seat) p.act(ready, READY, now); else if (p.free) p.act(startle, STARTLE, now + 70 * ((p.seat - seat + 4) % 4 - 1), 1, false, true);
+  }
   /** Has to pay for the win of another one. */
   lost(seat: Seat, now: number) { this.wait(false, now); this.of(seat)?.act(lost, LOST, now); }
   /** Whether more is to come, and whether a new picture is needed. */

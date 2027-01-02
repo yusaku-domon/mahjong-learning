@@ -4,7 +4,8 @@ import { HOLD } from '../src/robot/arm';
 import { clap, clapLength, ponder, PONDER, rest, ride, RIDE, turn, WAITING, type Pose } from '../src/robot/motion';
 import { Robot, RobotLook } from '../src/robot/robot';
 import { blinkAt, Screen } from '../src/robot/screen';
-import { around, POLE } from '../src/robot/shape';
+import { POLE } from '../src/robot/hold';
+import { around } from '../src/robot/shape';
 import './robots.css';
 import { LYING, PLACES, SEATS, TABLE, TILE } from './seats';
 

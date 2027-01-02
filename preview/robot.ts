@@ -8,7 +8,6 @@ import { SEATED } from '../src/scene/robots';
 import { ROBOT } from '../src/scene/view';
 import { carryCard, CARRY_LENGTH, Cards, fan, FAN_LENGTH, type Trial } from './cards';
 import { HANGING } from './hanging';
-import { HOLDS } from './holds';
 import { relaxed } from './poses';
 import { PLACES } from './seats';
 import './robots.css';
@@ -63,17 +62,15 @@ const EYES: Record<string, { label: string; eyes: Partial<Eyes> | null; blink: n
 };
 /** The robot is black, so that even the dark one is not too dark. */
 const GROUNDS = { light: { label: '明るい', color: '#cfd8dc' }, dark: { label: '暗い', color: '#35454e' } } as const;
-/** What holds the head. With `all` they hang side by side. */
-const HUNG = { all: { label: '2つ並べる' }, ...HOLDS };
-const SETS = { hold: ['支え', HUNG], move: ['動き', MOVES], view: ['見る所', VIEWS], eyes: ['目', EYES], hand: ['手の大きさ', HANDS], ground: ['背景', GROUNDS] } as const;
+const SETS = { move: ['動き', MOVES], view: ['見る所', VIEWS], eyes: ['目', EYES], hand: ['手の大きさ', HANDS], ground: ['背景', GROUNDS] } as const;
 type Row = readonly [set: string, label: string, all: Readonly<Record<string, { readonly label: string }>>];
 /** The rows of buttons. What the support does has one of its own. */
 const ROWS: readonly Row[] = Object.entries(SETS).flatMap(([name, [label, all]]): Row[] => name === 'move'
   ? [[name, '支えの動き', HANGING], [name, label, Object.fromEntries(Object.entries(all).filter(([value]) => !(value in HANGING)))]] : [[name, label, all]]);
-type State = { hold: keyof typeof HUNG; move: string; view: string; eyes: string; hand: keyof typeof HANDS; ground: keyof typeof GROUNDS; yaw: number; pitch: number; near: number; time: number; playing: boolean };
+type State = { move: string; view: string; eyes: string; hand: keyof typeof HANDS; ground: keyof typeof GROUNDS; yaw: number; pitch: number; near: number; time: number; playing: boolean };
 
 /** Kept over a reload, as the page is loaded anew whenever the model is changed. */
-const KEPT = 'robot-model-page', USUAL: State = { hold: 'all', move: 'rest', view: 'slant', eyes: 'auto', hand: 'game', ground: 'light', yaw: 0, pitch: 0, near: 1, time: 0, playing: true };
+const KEPT = 'robot-model-page', USUAL: State = { move: 'rest', view: 'slant', eyes: 'auto', hand: 'game', ground: 'light', yaw: 0, pitch: 0, near: 1, time: 0, playing: true };
 function kept(): State {
   try {
     const state = { ...USUAL, ...JSON.parse(sessionStorage.getItem(KEPT) ?? '{}') as Partial<State> };
@@ -94,31 +91,27 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 world.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture;
 world.environmentIntensity = 1.6;
 for (const [x, y, z, strength] of [[3, 6, 5, 2.4], [-5, 3, 2, 1.2], [0, 4, -6, 2.4]] as const) { const l = new THREE.DirectionalLight(0xffffff, strength); l.position.set(x, y, z); world.add(l); }
-type Hung = keyof typeof HOLDS;
-/** Each robot is made when it is first looked at. */
-const looks = new Map<Hung, RobotLook>(), robots = new Map<string, Robot>();
-const lookOf = (hold: Hung) => { let look = looks.get(hold); if (!look) looks.set(hold, look = new RobotLook(0, HOLDS[hold].hold)); return look; };
-function robotOf(hold: Hung): Robot {
-  const key = `${hold} ${state.hand}`;
-  let robot = robots.get(key);
-  if (!robot) { robots.set(key, robot = new Robot(lookOf(hold), new Screen(), HANDS[state.hand].size)); world.add(robot.group); }
+/** Each size of the hands has its own robot, which is made when it is first looked at. */
+const look = new RobotLook(), robots = new Map<string, Robot>();
+function robotNow(): Robot {
+  let robot = robots.get(state.hand);
+  if (!robot) { robots.set(state.hand, robot = new Robot(look, new Screen(), HANDS[state.hand].size)); world.add(robot.group); }
   return robot;
 }
-world.add(lookOf('thick').rail(straight(7)));
+world.add(look.rail(straight(7)));
 /** The parts of the picture, from left to right. */
-type Pane = Readonly<{ hold: Hung; label?: string; pose?: Pose }>;
+type Pane = Readonly<{ label?: string; pose?: Pose }>;
 function panes(): readonly Pane[] {
-  const { beside } = MOVES[state.move]!, hold = state.hold === 'all' ? 'thick' : state.hold;
-  if (beside) return [{ hold, label: '今のポーズ' }, { hold, label: 'ひじの低いポーズ', pose: beside }];
-  return state.hold === 'all' ? (Object.keys(HOLDS) as Hung[]).map(one => ({ hold: one, label: HOLDS[one].label })) : [{ hold }];
+  const { beside } = MOVES[state.move]!;
+  return beside ? [{ label: '今のポーズ' }, { label: 'ひじの低いポーズ', pose: beside }] : [{}];
 }
 const cards = new Cards();
 world.add(cards.group);
 
 /** A motion is followed by a short rest before it starts again. */
 const lengthOf = () => { const { length } = MOVES[state.move]!; return length && length + PAUSE; };
-function show({ hold, pose: beside }: Pane) {
-  const move = MOVES[state.move]!, { gestures } = HANDS[state.hand], robot = robotOf(hold), trial = move.cards?.(state.time < move.length ? state.time : 0, HANDS[state.hand].size) ?? null, pose = beside ?? trial?.pose ?? (move.at && state.time < move.length ? move.at(state.time, gestures) : rest), { eyes, blink } = EYES[state.eyes]!;
+function show({ pose: beside }: Pane) {
+  const move = MOVES[state.move]!, { gestures } = HANDS[state.hand], robot = robotNow(), trial = move.cards?.(state.time < move.length ? state.time : 0, HANDS[state.hand].size) ?? null, pose = beside ?? trial?.pose ?? (move.at && state.time < move.length ? move.at(state.time, gestures) : rest), { eyes, blink } = EYES[state.eyes]!;
   for (const r of robots.values()) r.group.visible = r === robot;
   robot.rig.pose(pose);
   cards.show(trial, robot.rig);
@@ -126,10 +119,10 @@ function show({ hold, pose: beside }: Pane) {
   clock.textContent = move.length ? `${state.time.toFixed(1)} / ${lengthOf().toFixed(1)}秒` : '';
   slider.value = String(state.time);
 }
-function aim({ hold }: Pane) {
+function aim() {
   const { at, yaw, pitch, size: [w, h], follow } = VIEWS[state.view]!, half = Math.tan(camera.fov * Math.PI / 360);
   const y = yaw + state.yaw, p = Math.max(-1.5, Math.min(Math.PI / 2 - .001, pitch + state.pitch)), far = (Math.max(h, w / camera.aspect) / 2 / half + 1) * state.near, to = new THREE.Vector3(...at);
-  if (follow) robotOf(hold).rig.bones[follow]!.getWorldPosition(to);
+  if (follow) robotNow().rig.bones[follow]!.getWorldPosition(to);
   camera.position.set(Math.sin(y) * Math.cos(p), Math.sin(p), Math.cos(y) * Math.cos(p)).multiplyScalar(far).add(to);
   camera.lookAt(to);
 }
@@ -183,7 +176,7 @@ renderer.setAnimationLoop(t => {
     renderer.setViewport(i * wide, 0, wide, h);
     renderer.setScissor(i * wide, 0, wide, h);
     show(pane);
-    aim(pane);
+    aim();
     renderer.render(world, camera);
   });
 });

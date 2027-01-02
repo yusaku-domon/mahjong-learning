@@ -1,7 +1,7 @@
-import type { Bone } from 'three';
-import { BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, LatheGeometry, Matrix4, Quaternion, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, ExtrudeGeometry, LatheGeometry, Matrix4, Quaternion, Shape, SphereGeometry, Vector2, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { Hang } from './motion';
+import { along, fork, Kit, PAINTS, piston, tube, UP, V, type Paint, type Part, type Point, type Track } from './kit';
+import { HOLD_BONES, holdHead, POLE } from './hold';
 
 /**
  * The look of a robot with a television for a head, hung from the ceiling. Designed by the user with Codex; only
@@ -11,9 +11,8 @@ import type { Hang } from './motion';
 /** How short and how long the two links between shoulder and hand get. */
 export const LINK = { min: 2.1, max: 3 } as const;
 export const PAD = .05, FINGER = { upper: .34, lower: .29 } as const;
-/** The hinge at the top of the lower support, where the support ends, and that end as the body sees it. */
-const ASIDE = .176, LOW = -1.35;
-export const ANCHOR = new Vector3(-.88 + ASIDE, 2.15 + LOW, -1.65), SUPPORT = new Vector3(.704, -1.704, -.16), BACK = new Vector3(0, .02, -1.85);
+/** Where the fork holds the back of the head, seen from its middle. */
+export const BACK = V(0, .02, -1.85);
 /** The cables under the unit behind the screen: where each leaves it, where it goes back in, and how low it hangs. */
 const LEADS = [{ from: -.06, to: .33, low: -.89 }, { from: -.29, to: .53, low: -.95 }, { from: -.52, to: .73, low: -1.01 }] as const;
 /** The shoulders slide on a rail around the unit behind the screen, from its side (0) to below it (1). Seen from the head, for the right arm. */
@@ -43,88 +42,7 @@ export const HAND = [...WRIST_CABLE, 'plug', 'cuff', 'yoke', 'wrist', 'hand', 'c
 const ARM: readonly string[] = ['slide', 'first', 'rod', 'midYoke', 'mid', 'upper', 'upperRod', 'fore', 'foreRod', 'elbowYoke', 'elbow', ...ELBOW_CABLE, ...HAND];
 export type Side = 'right' | 'left';
 export const SIDES: readonly Side[] = ['right', 'left'];
-export const BONES: readonly string[] = ['mount', 'support', 'fork', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];
-
-/** What a part is made of: color, metalness and roughness. */
-/** `matte` is for what lies deep between other parts: a smooth metal there would mirror a light that cannot reach it. */
-export const PAINTS = { black: [0x171a20, .65, .3], edge: [0x30353d, .65, .3], matte: [0x30353d, .05, .85], dark: [0x0b0e12, .35, .42], steel: [0x656c75, .8, .28], rubber: [0x171b20, .05, .8] } as const;
-export type Paint = keyof typeof PAINTS;
-/** A part hangs on one bone, or each of its points on its own (`bones`). */
-export type Part = Readonly<{ bone: string; bones?: readonly string[]; paint: Paint; geometry: BufferGeometry }>;
-type Point = readonly [number, number, number];
-
-const V = (x: number, y: number, z: number) => new Vector3(x, y, z), UP = V(0, 1, 0);
-const along = (a: Vector3, b: Vector3) => new Matrix4().compose(a.clone().add(b).multiplyScalar(.5), new Quaternion().setFromUnitVectors(UP, b.clone().sub(a).normalize()), V(1, 1, 1));
-
-/** Collects parts. What is added lies in `frame` within the bone. */
-export class Kit {
-  readonly parts: Part[] = [];
-  bone = 'body';
-  frame = new Matrix4();
-  add(paint: Paint, geometry: BufferGeometry, at = new Matrix4()) { this.parts.push({ bone: this.bone, paint, geometry: geometry.applyMatrix4(at).applyMatrix4(this.frame) }); }
-  box(w: number, h: number, d: number, paint: Paint, x: number, y: number, z: number) { this.add(paint, new BoxGeometry(w, h, d), new Matrix4().makeTranslation(x, y, z)); }
-  rounded(w: number, h: number, d: number, r: number, paint: Paint, x: number, y: number, z: number, at = new Matrix4()) {
-    const s = new Shape(), a = -w / 2, b = -h / 2;
-    s.moveTo(a + r, b); s.lineTo(a + w - r, b); s.quadraticCurveTo(a + w, b, a + w, b + r);
-    s.lineTo(a + w, b + h - r); s.quadraticCurveTo(a + w, b + h, a + w - r, b + h);
-    s.lineTo(a + r, b + h); s.quadraticCurveTo(a, b + h, a, b + h - r);
-    s.lineTo(a, b + r); s.quadraticCurveTo(a, b, a + r, b);
-    // Nobody sees how round a tiny corner is.
-    const fine = r > .024, g = new ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSegments: fine ? 2 : 1, steps: 1, bevelSize: Math.min(.025, r / 3), bevelThickness: Math.min(.025, d / 4), curveSegments: fine ? 5 : 2 });
-    this.add(paint, g.translate(x, y, z - d / 2), at);
-  }
-  rod(a: Vector3, b: Vector3, r: number, paint: Paint, round = 16) { this.add(paint, new CylinderGeometry(r, r, a.distanceTo(b), round), along(a, b)); }
-  ball(r: number, paint: Paint, at = V(0, 0, 0), round = 24) { this.add(paint, new SphereGeometry(r, round, Math.round(round * .7)).translate(at.x, at.y, at.z)); }
-  cable(points: readonly Point[], r = .035, steps = 28) { this.add('rubber', new TubeGeometry(new CatmullRomCurve3(points.map(p => V(...p))), steps, r, 6, false)); }
-  /** A cable that bends, `r` thick: a ring of points on each of its bones, `deep` in front of the bone. */
-  flexible(bones: readonly string[], r: number, deep = 0) {
-    const sides = 7, points: number[] = [], normals: number[] = [], index: number[] = [];
-    bones.forEach((_, i) => { for (let j = 0; j < sides; j++) {
-      const a = j / sides * Math.PI * 2, x = Math.cos(a), z = Math.sin(a), here = i * sides + j, next = i * sides + (j + 1) % sides;
-      points.push(r * x, 0, r * z + deep); normals.push(x, 0, z);
-      if (i) index.push(here - sides, here, next, here - sides, next, next - sides);
-    } });
-    const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(points), 3)).setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3)).setAttribute('uv', new BufferAttribute(new Float32Array(points.length / 3 * 2), 2));
-    this.parts.push({ bone: bones[0]!, bones: bones.flatMap(b => Array<string>(sides).fill(b)), paint: 'rubber', geometry: g.setIndex(index) });
-  }
-  /** A bar `w` wide and `h` high along a track, `aside` of it and around the height `y`. */
-  along(track: Track, w: number, h: number, paint: Paint, aside: number, y: number) {
-    const points: number[] = [], normals: number[] = [], index: number[] = [];
-    // Each side has its own two edges, so that the corners of the bar stay sharp.
-    for (const [a, b, up, out] of [[[-1, 1], [1, 1], 1, 0], [[1, 1], [1, -1], 0, 1], [[1, -1], [-1, -1], -1, 0], [[-1, -1], [-1, 1], 0, -1]] as const) track.forEach(({ x, z, angle }, i) => {
-      const sin = Math.sin(angle), cos = Math.cos(angle), here = points.length / 3;
-      for (const [s, t] of [a, b]) { const off = aside + s * w / 2; points.push(x + off * sin, y + t * h / 2, z + off * cos); normals.push(out * sin, up, out * cos); }
-      if (i) index.push(here - 2, here - 1, here + 1, here - 2, here + 1, here);
-    });
-    const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(points), 3)).setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3)).setAttribute('uv', new BufferAttribute(new Float32Array(points.length / 3 * 2), 2));
-    this.add(paint, g.setIndex(index));
-  }
-  /** The plug from which a cable comes, `r` thick, with its end at `at`. */
-  plug(at: Vector3, to: Vector3, r: number) { const from = (d: number) => at.clone().addScaledVector(to, d / to.length()); this.rod(from(-.05), from(-.012), r * 1.7, 'steel', 6); this.rod(from(-.012), from(.012), r * 1.3, 'rubber', 10); }
-  /** A hexagon bolt on its washer, at `at` and sticking out toward `out`. */
-  bolt(at: Vector3, out: Vector3, r: number) {
-    const to = (d: number) => at.clone().addScaledVector(out, d * r);
-    this.rod(at, to(.25), r * 1.5, 'edge', r > .033 ? 24 : 14); this.rod(to(.25), to(.9), r, 'steel', 6); this.rod(to(.9), to(.92), r * .5, 'dark', 6);
-  }
-  /** A ring that holds a cable which runs along `way`. */
-  clip(at: Vector3, way: Vector3, r: number) { this.add('edge', new TorusGeometry(r + .012, .014, 6, 16), new Matrix4().compose(at, new Quaternion().setFromUnitVectors(V(0, 0, 1), way), V(1, 1, 1))); }
-  /** A turned part around y: how far from the middle it reaches, and where. */
-  turned(paint: Paint, profile: readonly (readonly [number, number])[], round = 32) { this.add(paint, new LatheGeometry(profile.map(([x, y]) => new Vector2(x, y)), round)); }
-  /** One cheek of a fork, in one piece: round above the bolt (x), and straight down to `long` below it. It reaches from `x` away from the middle, `thick` far. */
-  cheek(side: number, x: number, thick: number, r: number, long: number) {
-    const s = new Shape(), edge = .006, w = r - edge, low = edge - long;
-    s.moveTo(w, 0); s.absarc(0, 0, w, 0, Math.PI, false); s.lineTo(-w, low + .02); s.lineTo(.02 - w, low); s.lineTo(w - .02, low); s.lineTo(w, low + .02);
-    const g = new ExtrudeGeometry(s, { depth: thick - 2 * edge, bevelEnabled: true, bevelSegments: 1, steps: 1, bevelSize: edge, bevelThickness: edge, curveSegments: 10 }).translate(0, 0, edge - thick / 2);
-    this.add('black', g, new Matrix4().makeBasis(V(0, 0, -1), UP, V(1, 0, 0)).setPosition(side * (x + thick / 2), 0, 0));
-  }
-  /** A flat bar with round ends, upright, `r` around the middle of each end. */
-  strap(length: number, r: number, d: number, paint: Paint, z: number) {
-    const s = new Shape();
-    s.absarc(0, length / 2, r, 0, Math.PI, false); s.absarc(0, -length / 2, r, Math.PI, Math.PI * 2, false);
-    this.add(paint, new ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSegments: 2, steps: 1, bevelSize: .01, bevelThickness: .008, curveSegments: 16 }).translate(0, 0, z - d / 2));
-  }
-  screw(x: number, y: number, z: number) { this.rod(V(x, y, z), V(x, y, z - .025), .048, 'steel', 12); this.box(.054, .009, .009, 'dark', x, y, z - .028); }
-}
+export const BONES: readonly string[] = ['mount', ...HOLD_BONES, 'fork', 'body', ...SIDES.flatMap(s => ARM.map(a => `${s}.${a}`))];
 
 function head(k: Kit) {
   k.rounded(4.8, 2.7, .19, .09, 'black', 0, 0, 0);
@@ -198,10 +116,6 @@ function rail(k: Kit) {
   }
   for (const x of [-.3, .3]) { const y = BACK.y - Math.sqrt((RAIL.r - .05) ** 2 - x * x); k.rounded(.1, -.58 - y, .09, .02, 'black', x, (y - .58) / 2, RAIL.z + .03); }
 }
-/** Where the pole is, and so the rail above it, seen from the head. */
-export const POLE = { x: .65 + ASIDE, z: -.8 } as const;
-/** The way of a rail, seen from above: points on it, and the direction there. */
-export type Track = readonly Readonly<{ x: number; z: number; angle: number }>[];
 /** A straight rail over one robot. */
 export const straight = (length: number): Track => [-1, 1].map(side => ({ x: POLE.x + side * length / 2, z: POLE.z, angle: 0 }));
 /** One rail over three robots, open at the front: it goes back on the left, turns two round corners, and comes forward on the right. */
@@ -224,7 +138,7 @@ function beam(k: Kit, track: Track) {
   });
 }
 /** What runs on the rail, down to the ring that holds the pole. */
-export function carriage(k: Kit) {
+function carriage(k: Kit) {
   k.bone = 'mount';
   const { x: pole, z: deep } = POLE;
   k.rounded(.92, .07, .76, .03, 'black', pole, 3.395, deep);
@@ -243,116 +157,8 @@ export function carriage(k: Kit) {
   k.rod(V(pole, 3.3, deep), V(pole, 3.365, deep), .24, 'edge', 32);
   for (const turned of [1, 3, 5, 7]) k.bolt(V(pole + .2 * Math.cos(turned * Math.PI / 4), 3.3, deep + .2 * Math.sin(turned * Math.PI / 4)), V(0, -1, 0), .024);
 }
-/** The way of the cable from the carriage, down the pole and under the bar to the block, and where clips hold it there. */
-export function mountCable(): { points: Point[]; clips: Vector3[]; way: Vector3 } {
-  const turn = Math.atan2(.85, 1.53), under = (x: number) => V(-.115 + x * Math.cos(turn), 2.01, -1.225 + x * Math.sin(turn)).add(V(Math.sin(turn), 0, -Math.cos(turn)).multiplyScalar(.09));
-  const beneath = (x: number): Point => { const p = under(x); return [p.x, p.y, p.z]; };
-  return { clips: [.22, -.09, -.4].map(under), way: V(Math.cos(turn), 0, Math.sin(turn)), points: [...([[3.35, -1.115], [3.22, -1.11], [3.06, -1.03], [2.9, -1], [2.3, -1], [1.7, -1], [1.36, -1]] as const).map(([y, z]): Point => [.65, y - LOW, z]), [.62, 2.51, -1.08], [.46, 2.34, -1.22], [.41, 2.1, -1.21], beneath(.28), beneath(0), beneath(-.42), [-.76, 2.0, -1.88], [-.95, 2.04, -1.92], [-.99, 2.15, -1.85]] };
-}
-/** The pole below the carriage, and the bar that holds the support. `wired` is with the cable that lies on them. */
-export function mount(k: Kit, wired = true) {
-  k.bone = 'mount';
-  const { x: pole, z: deep } = POLE;
-  k.rod(V(pole, 2.35 + LOW, deep), V(pole, 3.32, deep), .15, 'black', 28);
-  // The straps that hold the cable on the pole.
-  for (const y of [2.72, 2.02]) { k.rod(V(pole, y - .03, deep), V(pole, y + .03, deep), .158, 'edge', 28); k.clip(V(pole, y, -1), UP, .038); }
-  if (wired) k.plug(V(pole, 3.35, -1.115), V(0, -1, 0), .038);
-  k.frame.makeTranslation(ASIDE, LOW, 0);
-  k.rod(V(.65, 2.23, -.8), V(.65, 2.42, -.8), .21, 'edge');
-  k.rounded(.34, .38, .34, .07, 'black', -.88, 2.23, -1.65);
-  // The bearing under the block, on which the support turns, and the cap of its axle on top.
-  k.rod(V(-.88, 2.0, -1.65), V(-.88, 2.1, -1.65), .185, 'black', 32);
-  k.rod(V(-.88, 1.985, -1.65), V(-.88, 2.0, -1.65), .17, 'steel', 32);
-  k.bolt(V(-.88, 2.44, -1.65), UP, .07);
-  // The power comes from the carriage: the cable goes straight down the pole, lies under the bar and comes up behind the block.
-  const { points, clips, way } = mountCable();
-  if (wired) k.cable(points, .038, 64);
-  for (const at of clips) k.clip(at, way, .038);
-  // The clamp around the pole, with its two bolts.
-  for (const y of [2.27, 2.38]) k.bolt(V(.65, y, -.59), V(0, 0, 1), .03);
-  k.box(.012, .2, .02, 'dark', .65, 2.325, -.592);
-  for (const [x, y, z] of [[.65, 2.27, -.8], [-.88, 2.22, -1.65]] as const) {
-    k.rod(V(x, y, z - .13), V(x, y, z + .13), .105, 'edge');
-    k.rod(V(x, y, z + .13), V(x, y, z + .15), .053, 'steel');
-  }
-  const length = Math.hypot(1.53, .85);
-  k.frame.makeTranslation(-.115 + ASIDE, 2.23 + LOW, -1.225).multiply(new Matrix4().makeRotationY(-Math.atan2(.85, 1.53)));
-  k.rounded(length, .32, .34, .065, 'black', 0, 0, 0);
-  k.rounded(length - .22, .045, .28, .02, 'edge', 0, .178, 0);
-  k.rounded(length * .55, .055, .012, .018, 'dark', 0, -.035, -.181);
-  // Seams between the bar and its two cast ends, and the bolts that join them.
-  for (const x of [-.56, .56]) { k.rounded(.014, .326, .346, .004, 'dark', x, 0, 0); for (const side of [-1, 1]) k.bolt(V(x + Math.sign(x) * .1, .04, side * .19), V(0, 0, side), .03); }
-  k.frame.identity();
-}
-/** The slanted arm between the bar and the head. It turns a little around its upper end: two plates on bolts, with a gas spring between them that carries the head. */
-export function support(k: Kit) {
-  k.bone = 'support';
-  // The arm slants to the side only, so that its bolts, the foot and the link are all straight.
-  const top = V(.13, -.37, SUPPORT.z), low = SUPPORT.clone().add(V(0, .33, 0)), length = top.distanceTo(low), h = length / 2;
-  // The turning foot under the bar, and the tongue that goes between the plates.
-  k.rod(V(0, -.165, 0), V(0, -.215, 0), .165, 'edge', 32);
-  k.rounded(.40, .045, .36, .02, 'black', .06, -.225, SUPPORT.z / 2);
-  k.rounded(.2, .15, .17, .02, 'black', top.x, -.30, top.z);
-  k.rod(top.clone().add(V(0, 0, -.1)), top.clone().add(V(0, 0, .1)), .115, 'black', 24);
-  // The link between the arm and the fork: it turns in the fork, and its tongue goes between the plates, which stay clear of the fork.
-  k.rod(SUPPORT.clone().add(V(-.1, 0, 0)), SUPPORT.clone().add(V(.1, 0, 0)), .142, 'edge', 28);
-  k.rounded(.2, .33, .17, .02, 'black', SUPPORT.x, (low.y + SUPPORT.y) / 2, SUPPORT.z);
-  k.rod(low.clone().add(V(0, 0, -.1)), low.clone().add(V(0, 0, .1)), .115, 'black', 24);
-  // From here on, +y is down the arm and -z is its back.
-  k.frame.copy(along(top, low));
-  const into = k.frame.clone().invert(), point = (v: Vector3): Point => { const p = v.applyMatrix4(into); return [p.x, p.y, p.z]; };
-  const start = point(V(-.11, 0, -.2)), finish = point(SUPPORT.clone().add(V(-.13, .08, -.2)));
-  for (const side of [-1, 1]) {
-    k.strap(length, .135, .022, 'black', side * .122);
-    k.rounded(.19, length - .42, .014, .05, 'edge', 0, 0, side * .141);
-    k.rounded(.028, length - .6, .006, .012, 'dark', -.035, 0, side * .1515);
-    for (const y of [-h, h]) { k.rod(V(0, y, side * .1), V(0, y, side * .145), .1, 'edge', 28); k.bolt(V(0, y, side * .145), V(0, 0, side), .05); }
-  }
-  // One side is closed, and the other shows the spring.
-  k.rounded(.02, length - .42, .2, .005, 'black', .112, 0, 0);
-  for (const y of [-h * .62, h * .62]) k.rod(V(-.085, y, -.11), V(-.085, y, .11), .02, 'steel', 12);
-  k.rod(V(-.02, -h * .66, 0), V(-.02, h * .1, 0), .06, 'black', 24);
-  k.rod(V(-.02, h * .07, 0), V(-.02, h * .13, 0), .064, 'edge', 24);
-  k.rod(V(-.02, h * .1, 0), V(-.02, h * .66, 0), .026, 'steel');
-  for (const y of [-h * .7, h * .7]) k.rod(V(-.02, y, -.11), V(-.02, y, .11), .048, 'edge', 20);
-  // The cable lies on the back, beside the slot, and has round joints where it meets the others.
-  const at = (y: number): Point => [.055, h * y, -.19];
-  k.cable([start, at(-.72), at(-.5), at(0), at(.5), at(.7), finish], .03);
-  for (const y of [-.5, 0, .5]) { k.clip(V(...at(y)), UP, .03); k.box(.09, .05, .012, 'edge', .055, h * y, -.153); }
-  for (const p of [start, finish]) k.ball(.052, 'black', V(...p), 16);
-  k.frame.identity();
-}
-/** The tube of a link, upright: it begins at `from` beside a ball, and ends at `to`, where the rod comes out. */
-export function tube(k: Kit, from: number, to: number, r: number) {
-  const wide = r * 1.155, ring = (a: number, b: number, mouth: number) => k.turned('edge', [[r * .98, a], [wide - .005, a], [wide, a + .005], [wide, b - .008], [wide - .008, b], [mouth, b]], 28);
-  k.turned('black', [[r * .53, from], [r * .69, from + .07], [r, from + .17], [r, to - .10]], 28);
-  ring(from + .19, from + .23, r * .98);
-  // The mouth, with a rubber lip that keeps the rod clean.
-  ring(to - .12, to, r * .8);
-  k.turned('rubber', [[r * .86, to - .002], [r * .8, to + .011], [r * .64, to + .009]], 28);
-}
-/** The rod that comes out of a tube, and the cap at its `end`, which is `cap` long and never gets into the tube. */
-export function piston(k: Kit, from: number, end: number, r: number, cap: number) {
-  k.rod(V(0, from, 0), V(0, end - .08, 0), r * .645, 'steel', 28);
-  k.rod(V(0, end - .08 - cap, 0), V(0, end - .08, 0), r * .867, 'black', 28);
-}
 /** The suction cup in the palm, for what is too flat for fingers: how far below the middle of the hand its lip is, and how far it comes out, past the fingertips. */
 export const CUP = { lip: .18, travel: .49 } as const;
-/**
- * A joint that bends around a bolt (x). The cheeks turn on the end of one link (y), with their root `from` to `to` below the bolt, and the next link turns on the neck.
- * `gap` is from the middle to a cheek, and `r` is how round its end is.
- */
-export function fork(on: (bone: string) => Kit, yoke: string, neck: string, { gap, thick, r, from, to, root }: Readonly<Record<'gap' | 'thick' | 'r' | 'from' | 'to' | 'root', number>>) {
-  const k = on(yoke), out = gap + thick, long = from + .03;
-  k.rod(V(0, -to, 0), V(0, -from, 0), root, 'edge', 32);
-  for (const side of [-1, 1]) {
-    k.cheek(side, gap, thick, r, long);
-    k.bolt(V(side * out, 0, 0), V(side, 0, 0), r * .407);
-  }
-  on(neck).rod(V(.004 - gap, 0, 0), V(gap - .004, 0, 0), r * .852, 'edge', 32);
-  k.rod(V(0, -.18, 0), V(0, 0, 0), gap * .568, 'steel', 20);
-  k.rod(V(0, -.19, 0), V(0, -.15, 0), gap - .004, 'edge', 32);
-}
 /** How thick the tubes are, from the shoulder to the hand. */
 const THICK = { first: .09, upper: .081, fore: .071 } as const;
 function arm(k: Kit, side: Side) {
@@ -432,14 +238,9 @@ function arm(k: Kit, side: Side) {
 }
 /** The parts of a rail. */
 export function railOf(track: Track): Part[] { const k = new Kit(); k.bone = 'mount'; beam(k, track); return k.parts; }
-/**
- * What holds the head, between the carriage on the ceiling and the fork behind the screen, when it can move: its own bones, its parts on them,
- * and how the bones lie when the bolt of the fork is to be at `foot`. It tells where that bolt really gets, and how far it leans to a side.
- */
-export type Hold = Readonly<{ bones: readonly string[]; build: (k: Kit) => void; lay: (on: (name: string) => Bone, foot: Vector3, hang: Hang, yaw: number) => { foot: Vector3; lean: number } }>;
-export function partsOf(hold?: Hold): Part[] {
+export function partsOf(): Part[] {
   const k = new Kit();
-  head(k); carriage(k); if (hold) hold.build(k); else { mount(k); support(k); } k.frame.identity(); SIDES.forEach(side => arm(k, side));
+  head(k); carriage(k); holdHead(k); k.frame.identity(); SIDES.forEach(side => arm(k, side));
   return k.parts;
 }
 /** All parts as one skinned shape. The first coordinate of the texture tells the paint. */

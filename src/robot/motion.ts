@@ -22,10 +22,12 @@ export type ArmPose = Readonly<{
   cup: number;
   /** Where the shoulder is on its rail: 0 is beside the unit, 1 below it. */
   slide: number;
+  /** How far the hand goes along when the support moves the head: 1 is all the way, and 0 stays over the table. */
+  along: number;
 }>;
 /** `lid` is how far the upper lids come down, `slant` how they lie: more is determined, and less than nothing is sad. `dots` counts the points of a thought, and `aside` is where they are: 0 is in the middle, 1 above the eye toward +x. */
 export type Eyes = Readonly<{ happy: number; gaze: number; y: number; lid?: number; slant?: number; dots?: number; aside?: number }>;
-/** How what holds the head moves: up, to the side and forward, as lengths, and `sway` is an angle around the ceiling. Only a support with joints for it can do that. */
+/** How what holds the head moves: up, to the side and forward, as lengths, and `sway` is an angle around the ceiling. */
 export type Hang = Readonly<{ lift?: number; side?: number; reach?: number; sway?: number }>;
 /** `roll` tilts the head to a side. `ride` is how far the robot has gone along the rail on the ceiling. */
 export type Pose = Readonly<{ pitch: number; yaw: number; swing: number; roll?: number; ride?: number; hang?: Hang; arms: Readonly<Record<Side, ArmPose>>; eyes: Eyes }>;
@@ -38,7 +40,7 @@ const mix = (a: number, b: number, s: number) => a + (b - a) * s;
 const pulse = (t: number, from: number, to: number) => t <= from || t >= to ? 0 : Math.sin(Math.PI * (t - from) / (to - from)) ** 2;
 
 /** What an arm that does something has in common with the others. */
-const ARM: ArmPose = { wrist: V(2.976, 0, 0), out: 2.8, inward: 0, forward: 0, twist: 0, open: .3, flat: 0, cup: 0, slide: 0 };
+const ARM: ArmPose = { wrist: V(2.976, 0, 0), out: 2.8, inward: 0, forward: 0, twist: 0, open: .3, flat: 0, cup: 0, slide: 0, along: 1 };
 /** At rest the shoulders are a little down and the hands a little in front, the left one slightly lower. */
 const REST: Pose['arms'] = { right: { ...ARM, wrist: V(2.85, -.5, .7), out: 2.7, slide: .3 }, left: { ...ARM, wrist: V(2.88, -.64, .8), out: 2.7, slide: .3 } };
 const CALM: Eyes = { happy: 0, gaze: 0, y: 0 };
@@ -50,7 +52,7 @@ const both = (of: (side: Side) => ArmPose): Pose['arms'] => ({ right: of('right'
 /** From one pose of an arm to another: the wrist on a curve through `via`, and the rest along with it. */
 function between(from: ArmPose, to: ArmPose, via: readonly Vector3[]): (s: number) => ArmPose {
   const curve = new CatmullRomCurve3([from.wrist, ...via, to.wrist], false, 'centripetal');
-  return s => ({ wrist: curve.getPointAt(clamp(s)), out: mix(from.out, to.out, s), inward: mix(from.inward, to.inward, s), forward: mix(from.forward, to.forward, s), twist: mix(from.twist, to.twist, s), open: mix(from.open, to.open, s), flat: mix(from.flat, to.flat, s), cup: mix(from.cup, to.cup, s), slide: mix(from.slide, to.slide, s) });
+  return s => ({ wrist: curve.getPointAt(clamp(s)), out: mix(from.out, to.out, s), inward: mix(from.inward, to.inward, s), forward: mix(from.forward, to.forward, s), twist: mix(from.twist, to.twist, s), open: mix(from.open, to.open, s), flat: mix(from.flat, to.flat, s), cup: mix(from.cup, to.cup, s), slide: mix(from.slide, to.slide, s), along: mix(from.along, to.along, s) });
 }
 
 export const NOD = 1.1, GLANCE = 1.5;
@@ -74,7 +76,7 @@ export type Room = Readonly<{ hand: number; clap: Readonly<{ y: number; out: num
 /** The applause, for a robot that has so much room. */
 export function gestures({ hand, clap: { y: high, out, via } }: Room) {
   /** The hands stand up in front of the screen and meet in the middle. The shoulders go all the way down and the elbows out, so that the arms pass below the eyes. */
-  const clapPose = (x: number): ArmPose => ({ wrist: V(x, high, 1.62), out, inward: 0, forward: 2.85, twist: 0, open: 0, flat: 1, cup: 0, slide: 1 });
+  const clapPose = (x: number): ArmPose => ({ wrist: V(x, high, 1.62), out, inward: 0, forward: 2.85, twist: 0, open: 0, flat: 1, cup: 0, slide: 1, along: 1 });
   const raising = { right: between(REST.right, clapPose(TOUCH + APART), via), left: between(REST.left, clapPose(TOUCH + APART), via) };
   function clap(t: number, times = 8): Pose {
     const end = clapLength(times), up = ease(t / RAISE) * (1 - ease((t - end + RAISE) / RAISE)), beat = (t - RAISE) / CLAP;
@@ -129,14 +131,14 @@ export function turn(t: number, length: number, side: Side, places: Places): Tur
 /** From one pose of an arm to another that may move: up first, then over, and down at the end, with the fingers wide for what is to be taken. */
 export function over(from: ArmPose, to: ArmPose, s: number, takes: boolean): ArmPose {
   const way = ease((s - .16) / .68), up = ease(Math.min(s, 1 - s) / .34), far = Math.min(1, from.wrist.distanceTo(to.wrist) / 2.5);
-  const all = (key: 'inward' | 'forward' | 'twist' | 'open' | 'flat' | 'cup' | 'slide') => mix(from[key], to[key], way);
+  const all = (key: 'inward' | 'forward' | 'twist' | 'open' | 'flat' | 'cup' | 'slide' | 'along') => mix(from[key], to[key], way);
   // It goes around the edge of the screen: forward before it goes in, and in the other order on its way back.
   const wrist = from.wrist.clone().lerp(to.wrist, way), beside = clamp(1 - wrist.z / 2);
   wrist.x = mix(from.wrist.x, to.wrist.x, ease((s - (takes ? .28 : .14)) / .58));
   wrist.add(V(.7 * beside * far, .5 + .2 * far, .5 * far).multiplyScalar(up));
   // The elbow comes in only when the hand is well before the screen, and goes out first.
   const out = mix(from.out, to.out, takes ? ease((s - .4) / .6) : ease(s / .6));
-  return { wrist, out, inward: all('inward'), forward: all('forward'), twist: all('twist'), open: all('open') + (takes ? 1.1 * ease(Math.min(s / .4, (1 - s) / .12)) : 0), flat: all('flat'), cup: all('cup'), slide: Math.min(all('slide'), workSlide(wrist, out)) };
+  return { wrist, out, inward: all('inward'), forward: all('forward'), twist: all('twist'), open: all('open') + (takes ? 1.1 * ease(Math.min(s / .4, (1 - s) / .12)) : 0), flat: all('flat'), cup: all('cup'), slide: Math.min(all('slide'), workSlide(wrist, out)), along: all('along') };
 }
 /** Both shoulders go down their rail and up again. */
 export const SLIDE = 3.4;
@@ -194,12 +196,26 @@ export function bored(t: number, side: Side = 'right'): Pose {
   const arm = over(REST[side], { ...ARM, wrist: V(2.75, -.75, 1.9), inward: .1, open: 1 }, up, false), likes = ease((t - 3.3) / .2) * (1 - ease((t - 4.5) / .4));
   return { ...rest, yaw: .05 * sign * up, roll: .05 * sign * up, pitch: .02 * up + .012 * pops, arms: both(one => one === side ? { ...arm, cup: pops } : REST[one]), eyes: { happy: likes, gaze: 34 * sign * up, y: 20 * up + 5 * pops, lid: .4 * up * (1 - likes) } };
 }
-/** Joy over a hand that was won: both hands go up beside the screen, and bounce along with the head. */
-export const GLAD = 3;
+/** Joy over a hand that was won: both hands go up beside the screen, and all of it swings from side to side. The hands bounce at each end. */
+export const GLAD = 3.6;
 export function glad(t: number): Pose {
-  const up = held(t, GLAD, 1.1, 1.1), bounce = pulse(t, .7, 1.5) + pulse(t, 1.5, 2.3), pitch = .05 * bounce;
+  const up = held(t, GLAD, 1.1, 1.1), swings = held(t - .3, GLAD - .6, .7, .7), beat = Math.sin((t - GLAD / 2) * Math.PI * 2 / 1.5), bounce = beat * beat * swings, pitch = .03 * bounce;
   const arm = (side: Side) => between(REST[side], { ...ARM, wrist: V(2.95, .6, .6), forward: 2.6, open: 1 }, [V(2.95, .1, .9)])(up);
-  return { ...rest, pitch, arms: both(side => { const one = arm(side); return { ...one, wrist: one.wrist.setY(one.wrist.y + .16 * bounce) }; }), eyes: { ...withEyes(pitch, 0), happy: ease(t / .25) * (1 - ease((t - GLAD + .25) / .25)) } };
+  return { ...rest, pitch, hang: { sway: .1 * beat * swings }, arms: both(side => { const one = arm(side); return { ...one, wrist: one.wrist.setY(one.wrist.y + .16 * bounce) }; }), eyes: { ...withEyes(pitch, 0), gaze: 20 * beat * swings, happy: ease(t / .25) * (1 - ease((t - GLAD + .25) / .25)) } };
+}
+/** Bends forward on its support to see what lies on the table, looks to both sides, and goes back. */
+export const PEER = 5.6;
+export function peer(t: number): Pose {
+  const bends = held(t, PEER, 1.3, 1.3), looks = Math.sin((t - 1.5) * Math.PI * 2 / 2.4) * held(t - 1.4, PEER - 2.8, .5, .5);
+  const arm = (side: Side): ArmPose => ({ ...REST[side], wrist: REST[side].wrist.clone().add(V(.05, 0, -.25).multiplyScalar(bends)) });
+  return { ...rest, pitch: .17 * bends, yaw: .1 * looks, hang: { reach: .6 * bends, lift: -.2 * bends, side: .2 * looks }, arms: both(arm), eyes: { ...CALM, gaze: 34 * looks, y: 18 * bends, lid: .2 * bends } };
+}
+/** Is startled: jumps back and up, trembles, and comes back slowly. */
+export const STARTLE = 4.2;
+export function startle(t: number): Pose {
+  const back = ease((t - .15) / .42) * (1 - ease((t - 2.1) / 2)), trembles = Math.sin(t * 34) * .012 * held(t - .5, 1.2, .1, .8);
+  const arm = (side: Side): ArmPose => ({ ...REST[side], wrist: REST[side].wrist.clone().add(V(.12, .55, .1).multiplyScalar(back)) });
+  return { ...rest, pitch: -.09 * back, hang: { reach: -.34 * back, lift: .3 * back, side: trembles }, arms: both(arm), eyes: { ...CALM, y: -16 * back } };
 }
 
 /** What the robots do while the learner thinks: nothing at first, and then one of them something small, less and less often. */
@@ -208,11 +224,12 @@ export const WAITING = (() => {
   const all = [
     { length: NOD, says: '頷く', at: () => (t: number) => nod(t) },
     { length: PONDER, says: '悩む', at: (_: number, seat: number) => (t: number) => ponder(t, seat === 1 ? 'left' : 'right', Number(seat !== 2)) },
-    { length: GLANCE, says: '相手を見る', at: (n: number) => (t: number) => glance(t, n % 8 < 4 ? 1 : -1) },
+    { length: PEER, says: 'のぞき込む', at: () => (t: number) => peer(t) },
+    { length: GLANCE, says: '相手を見る', at: (n: number) => (t: number) => glance(t, n % 10 < 5 ? 1 : -1) },
     { length: BORED, says: '退屈する', at: (_: number, seat: number) => (t: number) => bored(t, seat === 1 ? 'left' : 'right') },
   ];
   // Everyone does everything once, and never two things in a row.
-  const seats = [1, 2, 3, 2, 3, 1, 2, 1, 2, 3, 1, 3, 1, 2] as const;
+  const seats = Array.from({ length: 15 }, (_, n) => ([1, 2, 3] as const)[n % 3]!);
   let from = 5;
   return seats.map((seat, n) => {
     const { length, says, at } = all[n % all.length]!, one = { from, length, says, seat, at: at(n, seat) };

@@ -366,8 +366,9 @@ async function play(token: number) {
     } else {
       const thrown = game.players[before.turn]!.river.at(-1)!;
       const lands = scene?.fly(hands!.get(thrown.id) ?? null, 'river-' + thrown.id, { ...PUT_DOWN, by: before.turn });
-      if (declared) void lands?.then(() => { if (token === run) scene?.ready(before.turn); });
-      await Promise.all([lands, glimpse(declared ? 1000 : 400)]);
+      // The others are startled by riichi, and have a moment for it before the next one draws.
+      const seen = declared ? lands?.then(() => { if (token === run) { scene?.ready(before.turn); return glimpse(900); } }) : lands;
+      await Promise.all([seen, glimpse(declared ? 1000 : 400)]);
       if (before.turn !== 0 && token === run) await beat(PAUSE);
       if (declared) { shout = null; if (token === run) render(); }
     }
