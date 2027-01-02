@@ -12,7 +12,7 @@ const set = (pose: Pose) => { rig.pose(pose); rig.root.updateMatrixWorld(true); 
 const at = (bone: string, p = V(0, 0, 0)) => rig.bones[bone]!.localToWorld(p.clone());
 /** Every motion, with its length. */
 const MOTIONS: readonly (readonly [string, number, (t: number) => Pose])[] = [
-  ['nod', NOD, t => nod(t)], ['glance left', GLANCE, t => glance(t, -1)], ['glance right', GLANCE, t => glance(t, 1)], ['glad', GLAD, t => glad(t)], ['slide', SLIDE, t => slide(t)], ['ride', RIDE, t => ride(t)], ['ponder', PONDER, t => ponder(t)], ['ponder left', PONDER, t => ponder(t, 'left', 1)], ['ready', READY, t => ready(t)], ['lost', LOST, t => lost(t)], ['bored', BORED, t => bored(t)], ['wrist', WRIST, t => wrist(t)], ['clap', clapLength(4), t => clap(t, 4)],
+  ['nod', NOD, t => nod(t)], ['glance left', GLANCE, t => glance(t, -1)], ['glance right', GLANCE, t => glance(t, 1)], ['glad', GLAD, t => glad(t)], ['slide', SLIDE, t => slide(t)], ['ride', RIDE, t => ride(t)], ['ponder', PONDER, t => ponder(t)], ['ponder left', PONDER, t => ponder(t, 'left', 1)], ['ready', READY, t => ready(t)], ['lost', LOST, t => lost(t)], ['bored', BORED, t => bored(t)], ['bored left', BORED, t => bored(t, 'left')], ['wrist', WRIST, t => wrist(t)], ['clap', clapLength(4), t => clap(t, 4)],
   ...SIDES.map(side => [`turn ${side}`, TURN, (t: number) => turn(t, TURN, side, PLACES).pose] as const),
 ];
 const through = (length: number, each: (t: number) => void, step = FRAME) => { for (let t = 0; t <= length + step / 2; t += step) each(t); };
@@ -112,11 +112,12 @@ describe.each(MOTIONS)('the motion %s', (_, length, pose) => {
     for (const key of ['head', 'support', 'table'] as const) expect(low[key], key).toBeGreaterThan(.02);
   });
 });
-describe('what is done in the game', () => it.each([['ponder', PONDER, ponder], ['ready', READY, ready], ['lost', LOST, lost], ['glad', GLAD, glad]] as const)('moves the arms the same backward, so that it can be cut short: %s', (_, length, pose) => {
+describe('what is done in the game', () => it.each([['ponder', PONDER, ponder], ['ready', READY, ready], ['lost', LOST, lost], ['glad', GLAD, glad], ['bored', BORED, bored]] as const)('moves the arms the same backward, so that it can be cut short: %s', (_, length, pose) => {
   for (let t = 0; t <= length / 2; t += .05) for (const side of SIDES) {
     const a = pose(t).arms[side], b = pose(length - t).arms[side];
     expect(a.wrist.distanceTo(b.wrist), `at ${t}`).toBeLessThan(1e-6);
-    for (const key of ['out', 'inward', 'forward', 'twist', 'open', 'flat', 'cup', 'slide'] as const) expect(a[key], `${key} at ${t}`).toBeCloseTo(b[key], 6);
+    // The suction cup of a bored one has a rhythm of its own, and is drawn in when that is cut short.
+    for (const key of ['out', 'inward', 'forward', 'twist', 'open', 'flat', 'slide', ...length === BORED ? [] : ['cup'] as const] as const) expect(a[key], `${key} at ${t}`).toBeCloseTo(b[key], 6);
   }
 }));
 describe('gestures and applause', () => it('pass over the tiles on the table', () => {
@@ -194,7 +195,7 @@ describe('waiting', () => it('begins with a rest, and then has one robot after t
   expect(WAITING[0]!.from).toBeGreaterThanOrEqual(5);
   const pauses = WAITING.slice(1).map((w, i) => w.from - WAITING[i]!.from - WAITING[i]!.length);
   pauses.forEach((p, i) => expect(p).toBeGreaterThan(pauses[i - 1] ?? 2));
-  expect(new Set(WAITING.map(w => w.seat + w.says)).size).toBe(9);
+  expect(new Set(WAITING.map(w => w.seat + w.says)).size).toBe(12);
   WAITING.slice(1).forEach((w, i) => expect(w.seat).not.toBe(WAITING[i]!.seat));
 }));
 describe('the shoulder', () => it('is where the first link begins', () => { expect(SHOULDER.x).toBeLessThan(OUTSIDE.x); }));

@@ -276,6 +276,25 @@ describe('the robots by themselves', () => {
       expect(angle).toBeLessThan(4);
     });
   });
+  it('draw the suction cup in softly when the learner goes on while one is bored', () => {
+    const { seat, length, at } = WAITING.find(w => w.says === '退屈する')!;
+    let out = 0;
+    for (let into = .5; into < length; into += .1) {
+      const robots = new SeatRobots(), stop = 10_000, bones = rig(robots, seat).bones;
+      // How far it is from the palm.
+      const cup = () => { robots.group.updateMatrixWorld(true); return bones['right.cup']!.getWorldPosition(new Vector3()).distanceTo(bones['right.hand']!.getWorldPosition(new Vector3())); }, inside = cup();
+      // What came before does not matter, so it starts right here.
+      robots.players[seat - 1]!.act(at, length, stop - into * 1000);
+      for (let now = stop - into * 1000; now < stop; now += FRAME) robots.update(now);
+      let was = cup(), most = 0;
+      out = Math.max(out, was - inside);
+      robots.players[seat - 1]!.calm(stop);
+      for (let now = stop; now < stop + 2500; now += FRAME) { robots.update(now); const is = cup(); most = Math.max(most, Math.abs(is - was)); was = is; }
+      expect(most, `after ${into.toFixed(1)}`).toBeLessThan(.08);
+      expect(was).toBeCloseTo(inside, 5);
+    }
+    expect(out).toBeGreaterThan(.1);
+  });
   it('clap for the learner with happy eyes and the words, also when they were waiting', () => {
     const robots = new SeatRobots(), happy = [0, 0, 0], words = [0, 0, 0];
     robots.wait(true, 1000);

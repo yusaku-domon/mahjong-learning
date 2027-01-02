@@ -9,7 +9,7 @@ import './robots.css';
 import { LYING, PLACES, SEATS, TABLE, TILE } from './seats';
 
 /** A page to look at the robots by themselves. The game does not use it, and it is not published. */
-const WAIT = 24, CLAPS = 12, WIN = clapLength(CLAPS) + 1;
+const WAIT = 30, CLAPS = 12, WIN = clapLength(CLAPS) + 1;
 const SPEEDS = [[12, 'ゆっくり'], [6, 'ふつう'], [3, '速い']] as const, SCENES = [['all', '通し'], ['turns', '手番'], ['wait', '待つ'], ['ponder', '悩む'], ['win', '拍手'], ['ride', '天井を移動']] as const;
 const VIEWS = [['all', '全体'], ['player', '自分の席'], ['one', '1体'], ['hand', '手元'], ['back', '背面'], ['rail', '天井のレール']] as const;
 type Name = typeof SCENES[number][0];

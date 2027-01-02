@@ -136,7 +136,9 @@ class Player {
     }
     if (this.yields && !this.gesture) Object.assign(goal, { yaw: .05 * this.yields.looks, gaze: 26 * this.yields.looks });
     for (const side of SIDES) {
-      const arm = this.arms[side], sign = side === 'right' ? 1 : -1, s = arm.lasts ? Math.min(1, (now - arm.began) / arm.lasts) : 1, held = arm.load && this.grasp(arm.load, side), to = held?.pose ?? pose.arms[side];
+      const arm = this.arms[side], sign = side === 'right' ? 1 : -1, s = arm.lasts ? Math.min(1, (now - arm.began) / arm.lasts) : 1, held = arm.load && this.grasp(arm.load, side), own = pose.arms[side];
+      // The suction cup does not do the same backward, so it goes in from where it is when a gesture is cut short.
+      const to = held?.pose ?? (this.gesture && this.gesture.pace > 2 ? { ...own, cup: Math.max(0, arm.shown.cup - dt * 8) } : own);
       const between = s < 1 ? across(arm.from, to, s, held !== null) : null, next = between ? { ...between, wrist: within(between.wrist, between.out, between.slide) } : to;
       changed ||= !same(next, arm.shown);
       arm.shown = next;

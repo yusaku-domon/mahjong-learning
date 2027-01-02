@@ -182,10 +182,11 @@ export function lost(t: number): Pose {
 }
 /** Is bored: lets the suction cup of a hand pop out and in, watches it, and likes it in the end. */
 export const BORED = 5.6;
-export function bored(t: number): Pose {
+export function bored(t: number, side: Side = 'right'): Pose {
+  const sign = side === 'right' ? 1 : -1;
   const up = held(t, BORED, 1.1, 1.1), pop = (from: number) => ease((t - from) / .16) * (1 - ease((t - from - .38) / .22)), pops = pop(1.3) + pop(2.1) + pop(2.9) + pop(3.35);
   const arm = over(REST, { ...REST, wrist: V(2.75, -.75, 1.9), inward: .1, open: 1 }, up, false), likes = ease((t - 3.3) / .2) * (1 - ease((t - 4.5) / .4));
-  return { ...rest, yaw: .05 * up, roll: .05 * up, pitch: .02 * up + .012 * pops, arms: { right: { ...arm, cup: pops }, left: REST }, eyes: { happy: likes, gaze: 34 * up, y: 20 * up + 5 * pops, lid: .4 * up * (1 - likes) } };
+  return { ...rest, yaw: .05 * sign * up, roll: .05 * sign * up, pitch: .02 * up + .012 * pops, arms: both(one => one === side ? { ...arm, cup: pops } : REST), eyes: { happy: likes, gaze: 34 * sign * up, y: 20 * up + 5 * pops, lid: .4 * up * (1 - likes) } };
 }
 /** Joy over a hand that was won. */
 export const GLAD = 1.7;
@@ -195,16 +196,19 @@ export function glad(t: number): Pose {
 }
 
 /** What the robots do while the learner thinks: nothing at first, and then one of them something small, less and less often. */
-/** The player across, who is seen best, is the first to think. The others use the hand that is nearer to the middle of the picture. */
+/** The player across, who is seen best, is the first to think, and to be bored when it takes long. The others use the hand that is nearer to the middle of the picture. */
 export const WAITING = (() => {
   const all = [
     { length: NOD, says: '頷く', at: () => (t: number) => nod(t) },
     { length: PONDER, says: '悩む', at: (_: number, seat: number) => (t: number) => ponder(t, seat === 1 ? 'left' : 'right', Number(seat !== 2)) },
-    { length: GLANCE, says: '相手を見る', at: (n: number) => (t: number) => glance(t, n % 2 ? 1 : -1) },
+    { length: GLANCE, says: '相手を見る', at: (n: number) => (t: number) => glance(t, n % 8 < 4 ? 1 : -1) },
+    { length: BORED, says: '退屈する', at: (_: number, seat: number) => (t: number) => bored(t, seat === 1 ? 'left' : 'right') },
   ];
+  // Everyone does everything once, and never two things in a row.
+  const seats = [1, 2, 3, 2, 3, 1, 2, 1, 2, 3, 1, 3, 1, 2] as const;
   let from = 5;
-  return Array.from({ length: 14 }, (_, n) => {
-    const { length, says, at } = all[n % all.length]!, seat = ([1, 2, 3] as const)[(n + Math.floor(n / 3)) % 3]!, one = { from, length, says, seat, at: at(n, seat) };
+  return seats.map((seat, n) => {
+    const { length, says, at } = all[n % all.length]!, one = { from, length, says, seat, at: at(n, seat) };
     from += length + 2.5 + n * .7;
     return one;
   });
