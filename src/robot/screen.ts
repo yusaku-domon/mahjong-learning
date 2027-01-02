@@ -58,7 +58,7 @@ export class Screen {
     this.ctx = this.canvas.getContext('2d')!;
     this.face = new CanvasTexture(this.canvas);
     this.face.colorSpace = SRGBColorSpace;
-    const plane = new Mesh(new PlaneGeometry(WIDE, HIGH), new MeshBasicMaterial({ map: this.face }));
+    const plane = new Mesh(new PlaneGeometry(WIDE, HIGH), new MeshBasicMaterial({ map: this.face, toneMapped: false, fog: false }));
     plane.position.z = .164;
     const strip = document.createElement('canvas'), ctx = strip.getContext('2d')!, font = '700 72px system-ui, -apple-system, "Hiragino Sans", sans-serif';
     ctx.font = font;
@@ -69,7 +69,7 @@ export class Screen {
     this.strip = new CanvasTexture(strip);
     this.strip.colorSpace = SRGBColorSpace; this.strip.wrapS = RepeatWrapping; this.strip.minFilter = LinearFilter; this.strip.generateMipmaps = false;
     this.strip.repeat.x = W / width;
-    this.words = new Mesh(new PlaneGeometry(WIDE, HIGH * BAND.height / H), new MeshBasicMaterial({ map: this.strip, transparent: true, depthWrite: false }));
+    this.words = new Mesh(new PlaneGeometry(WIDE, HIGH * BAND.height / H), new MeshBasicMaterial({ map: this.strip, transparent: true, depthWrite: false, toneMapped: false, fog: false }));
     this.words.position.set(0, HIGH / 2 - HIGH * (BAND.y + BAND.height / 2) / H, .168);
     this.words.visible = false;
     this.group.add(plane, this.words);

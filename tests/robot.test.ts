@@ -2,44 +2,21 @@ import { Box3, Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { LYING, PLACES, SEATS, TABLE, TILE } from '../preview/seats';
 import { bend, HOLD } from '../src/robot/arm';
-import { clap, clapLength, cross, crossLength, glance, GLANCE, nod, NOD, rest, turn, waiting, type Pose } from '../src/robot/motion';
+import { clap, clapLength, cross, crossLength, glance, GLANCE, nod, NOD, GLAD, glad, rest, turn, WAITING, type Pose } from '../src/robot/motion';
 import { Rig } from '../src/robot/robot';
 import { ANCHOR, BACK, BONES, joined, LINK, OUTSIDE, partsOf, SHOULDER, SIDES, SUPPORT, type Side } from '../src/robot/shape';
+import { gap, gapToBox, HEAD, rodsOf, type Rod } from './rods';
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z), rig = new Rig(), FRAME = 1 / 60, TURN = 6;
 const set = (pose: Pose) => { rig.pose(pose); rig.root.updateMatrixWorld(true); };
 const at = (bone: string, p = V(0, 0, 0)) => rig.bones[bone]!.localToWorld(p.clone());
 /** Every motion, with its length. */
 const MOTIONS: readonly (readonly [string, number, (t: number) => Pose])[] = [
-  ['nod', NOD, t => nod(t)], ['glance left', GLANCE, t => glance(t, -1)], ['glance right', GLANCE, t => glance(t, 1)], ['cross', crossLength(1.8), t => cross(t)], ['clap', clapLength(4), t => clap(t, 4)],
+  ['nod', NOD, t => nod(t)], ['glance left', GLANCE, t => glance(t, -1)], ['glance right', GLANCE, t => glance(t, 1)], ['glad', GLAD, t => glad(t)], ['cross', crossLength(1.8), t => cross(t)], ['clap', clapLength(4), t => clap(t, 4)],
   ...SIDES.map(side => [`turn ${side}`, TURN, (t: number) => turn(t, TURN, side, PLACES).pose] as const),
 ];
 const through = (length: number, each: (t: number) => void, step = FRAME) => { for (let t = 0; t <= length + step / 2; t += step) each(t); };
-type Rod = readonly [a: Vector3, b: Vector3, r: number];
-/** How far two rods are apart; less than 0 is how deep they are in each other. */
-function gap([a, b, r]: Rod, [c, d, q]: Rod): number {
-  let best = Infinity;
-  const near = (p: Vector3, x: Vector3, y: Vector3) => { const l = y.clone().sub(x), s = Math.max(0, Math.min(1, p.clone().sub(x).dot(l) / (l.lengthSq() || 1))); return p.distanceTo(x.clone().addScaledVector(l, s)); };
-  // The distance to a rod has one lowest place along the other.
-  let low = 0, high = 1;
-  const f = (s: number) => near(a.clone().lerp(b, s), c, d);
-  for (let i = 0; i < 30; i++) { const m = low + (high - low) / 3, n = high - (high - low) / 3; if (f(m) < f(n)) high = n; else low = m; }
-  best = f((low + high) / 2);
-  return best - r - q;
-}
-function gapToBox([a, b, r]: Rod, box: Box3, into?: Matrix4): number {
-  const [p, q] = [a, b].map(v => into ? v.clone().applyMatrix4(into) : v);
-  let best = Infinity;
-  for (let i = 0; i <= 24; i++) best = Math.min(best, box.distanceToPoint(p!.clone().lerp(q!, i / 24)));
-  return best - r;
-}
-/** An arm as rods: both links, the hand, and the fingers. */
-function armOf(side: Side): Rod[] {
-  const s = side + '.', half = LINK / 2;
-  return [[at(s + 'upper', V(0, -half, 0)), at(s + 'upper', V(0, half, 0)), .095], [at(s + 'fore', V(0, -half, 0)), at(s + 'fore', V(0, half, 0)), .095], [at(s + 'elbow'), at(s + 'elbow'), .119],
-    [at(s + 'hand', V(0, .05, 0)), at(s + 'hand', V(0, 0, 0)), .155], ...[0, 1, 2].flatMap((i): Rod[] => [[at(s + 'joint' + i), at(s + 'pad' + i), .05], [at(s + 'hand', V(0, -.055, 0)), at(s + 'joint' + i), .04]])];
-}
-const HEAD = [new Box3(V(-2.43, -1.38, -.42), V(2.43, 1.38, .17)), new Box3(V(-1.0, -1.0, -1.32), V(1.0, .66, -.3))];
+const armOf = (side: Side) => rodsOf(rig, side);
 
 describe('the shape of a robot', () => {
   const parts = partsOf();
@@ -177,20 +154,11 @@ describe('three robots', () => {
     expect(low).toBeGreaterThan(0);
   });
 });
-describe('waiting', () => {
-  it('is still at first, then does each thing now and then, and never jumps', () => {
-    for (let seat = 0; seat < 3; seat++) {
-      const said = new Set<string>();
-      let before = waiting(0, seat).pose.arms.right.wrist;
-      through(60, t => {
-        const { pose, says } = waiting(t, seat);
-        if (t < 5) expect(says).toBe('待つ');
-        said.add(says);
-        expect(pose.arms.right.wrist.distanceTo(before)).toBeLessThan(.26);
-        before = pose.arms.right.wrist;
-      });
-      expect([...said].sort()).toEqual(['待つ', '相手を見る', '腕を組む', '頷く'].sort());
-    }
-  });
-});
+describe('waiting', () => it('begins with a rest, and then has one robot after the other do something, less and less often', () => {
+  expect(WAITING[0]!.from).toBeGreaterThanOrEqual(5);
+  const pauses = WAITING.slice(1).map((w, i) => w.from - WAITING[i]!.from - WAITING[i]!.length);
+  pauses.forEach((p, i) => expect(p).toBeGreaterThan(pauses[i - 1] ?? 2));
+  expect(new Set(WAITING.map(w => w.seat + w.says)).size).toBe(9);
+  WAITING.slice(1).forEach((w, i) => expect(w.seat).not.toBe(WAITING[i]!.seat));
+}));
 describe('the shoulder', () => it('is where the first link begins', () => { expect(SHOULDER.x).toBeLessThan(OUTSIDE.x); }));

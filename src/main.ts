@@ -10,6 +10,7 @@ import { addableOn, keepOffline, switchOver } from './offline';
 import { finalPanel, resultPanel } from './result';
 import { addRecord, clearRecords, loadRecords, loadSession, loadSettings, saveRecords, saveSession, saveSettings, type Session, type Settings } from './store';
 import { mountScorePreview, SCORE_PANEL } from './scorePreview';
+import { NEXT, PAUSE } from './scene/flight';
 import { TableScene } from './scene/table';
 import { loadTileFont } from './scene/tileFont';
 import { tileArt } from './tile-art';
@@ -213,6 +214,7 @@ function write(html: string) {
 function render() {
   const { game, canAct, selected } = practice, panel = panels.at(-1);
   stage.classList.toggle('at-home', view === 'home');
+  scene?.wait(view === 'table' && dealing === null && !panel && !score.open && !shout && (canAct || !!practice.claim));
   if (view === 'home') { write(panel ? `<div class="veil"></div>${panelPage(panel)}` : `<div class="veil"></div>${homePage(loadSession(), loadRecords(), fresh ? 'fresh' : addable)}`); return; }
   const indicators = doraIndicators(game).map(t => t.kind), best = advice(), auto = practice.autoWin || practice.quiet || practice.autoThrow;
   if (!practice.claim) choosing = false;
@@ -234,7 +236,7 @@ function render() {
   if (now !== up.calls) up = { calls: now, since: performance.now() };
   // While the tiles are dealt, the table runs by itself.
   if (dealing !== null) { place(); return; }
-  if (scene) scene.sync(game, selected); else place();
+  if (scene) { scene.pace = PACES[settings.speed]; scene.sync(game, selected); } else place();
 }
 /** Lays the buttons of the hand and the names over their places in the picture. */
 function place() {
@@ -272,8 +274,7 @@ function place() {
   over.querySelectorAll<HTMLElement>('.name').forEach(label => {
     const seat = Number(label.dataset.seat) as Exclude<Seat, 0>, { x, y } = scene!.nameSpot(seat);
     label.style.left = Math.max(96, Math.min(stage.clientWidth - 96, x)) + 'px';
-    // Over the heads at the sides, and on the chest of the far one, whose head is right below the message.
-    label.style.top = (seat === 2 ? Math.min(y, free - label.offsetHeight / 2) : Math.max(label.offsetHeight + 4, y) - label.offsetHeight / 2) + 'px';
+    label.style.top = (seat === 2 ? Math.min(y, free - label.offsetHeight / 2) : y) + 'px';
   });
 }
 /** How a discard is put down. */
@@ -281,6 +282,8 @@ const PUT_DOWN = { duration: 260, arc: .26 };
 const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 /** Waits while the others play, as long as the learner likes it. */
 const beat = (ms: number) => pause(ms * { slow: 1.7, normal: 1, fast: .45 }[settings.speed]);
+/** How long the robots take for a move. */
+const PACES = { slow: 1.5, normal: 1, fast: .6 } as const;
 /** Shows what a player calls out for a moment. */
 async function callOut(seat: Seat, text: string, ms: number) {
   const said = shout = { seat, text };
@@ -295,7 +298,11 @@ async function end(token: number) {
   if (done?.over) addRecord(entryOf(done, Date.now()));
   page = 0;
   if (result?.kind === 'win') {
-    for (const { winner } of result.wins) { await callOut(winner, result.from === null ? 'ツモ' : 'ロン', 1300); if (token !== run) return; }
+    for (const { winner } of result.wins) {
+      if (winner === 0) scene?.cheer(); else scene?.glad(winner);
+      await callOut(winner, result.from === null ? 'ツモ' : 'ロン', winner === 0 ? 2600 : 1300);
+      if (token !== run) return;
+    }
   } else if (result) {
     banner = { title: result.mangan.length ? '流し満貫' : REASONS[result.reason], text: result.reason === 'wall' && !result.mangan.length ? '山がなくなりました' : '' };
     render();
@@ -316,7 +323,6 @@ function newSet(before: Game, game: Game): { seat: Seat; text: string } | null {
 }
 /** The tiles go to the table by themselves, while the call is shown. */
 async function showSet({ seat, text }: { seat: Seat; text: string }, token: number) {
-  if (seat !== 0) scene?.reach(seat);
   await callOut(seat, text, 1000);
   if (token === run) render();
 }
@@ -327,7 +333,6 @@ async function play(token: number) {
     const before = practice.game, draws = before.phase === 'draw';
     // After riichi the own tile goes by itself, but not before it was seen.
     if (before.phase === 'discard' && before.turn === 0) { await beat(420); if (token !== run) return; }
-    if (draws && before.turn !== 0) scene?.reach(before.turn);
     const from = draws ? scene?.poseOf('wall-' + nextSlot(before)) : null;
     const hands = draws ? null : new Map(before.players[before.turn]!.hand.map(t => [t.id, scene?.poseOf('hand-' + t.id) ?? null]));
     practice.advance();
@@ -340,13 +345,14 @@ async function play(token: number) {
     render();
     if (practice.finished) break;
     if (draws) {
-      await scene?.fly(from ?? null, 'hand-' + game.drawnId);
+      await scene?.fly(from ?? null, 'hand-' + game.drawnId, { by: before.turn });
       // A tile that is pressed on its way goes on from there.
       while (token === run && scene?.moving) await pause(40);
       if (token === run && !practice.canAct && !practice.finished) await beat(90);
     } else {
       const thrown = game.players[before.turn]!.river.at(-1)!;
-      await Promise.all([scene?.fly(hands!.get(thrown.id) ?? null, 'river-' + thrown.id, PUT_DOWN), beat(declared ? 1000 : 400)]);
+      await Promise.all([scene?.fly(hands!.get(thrown.id) ?? null, 'river-' + thrown.id, { ...PUT_DOWN, by: before.turn }), beat(declared ? 1000 : 400)]);
+      if (before.turn !== 0 && token === run) await beat(PAUSE);
       if (declared) { shout = null; if (token === run) render(); }
     }
   }
@@ -411,9 +417,8 @@ async function deal(token: number) {
       if (over()) return;
       const seat = ((game.round.dealer + turn) % 4) as Seat, first = round < 3 ? round * 16 + turn * 4 : 48 + turn;
       const slots = Array.from({ length: size }, (_, i) => first + i), at = slots.map((_, i) => round * 4 + i);
-      if (seat) stage.reach(seat);
       taken.push(stage.take(game, seat, slots, at.map(i => hands[seat]![i]!), at.map(i => seat ? hands[seat]![i]!.id : sorted[i]!)));
-      await pause(185);
+      await pause(NEXT);
     }
   }
   await Promise.all(taken);

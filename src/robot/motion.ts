@@ -120,18 +120,32 @@ export function turn(t: number, length: number, side: Side, places: Places): Tur
   };
 }
 
-/** What a robot does while the learner thinks: nothing for a while, and then now and then something. The same seat always does the same. */
-export function waiting(t: number, seat: number): { pose: Pose; says: string } {
-  const all = [
-    { length: NOD, says: '頷く', at: (s: number) => nod(s) },
-    { length: GLANCE, says: '相手を見る', at: (s: number) => glance(s, seat === 0 ? -1 : seat === 1 ? 1 : -1) },
-    { length: crossLength(1.8), says: '腕を組む', at: (s: number) => cross(s) },
-  ];
-  for (let n = 0, from = 5 + seat * 1.3; from <= t; n++) {
-    const { length, says, at } = all[(n + seat) % all.length]!;
-    if (t < from + length) return { pose: at(t - from), says };
-    from += length + 2.2 + (seat * 13 + n * 7) % 4 * .7;
-  }
-  return { pose: rest, says: '待つ' };
+/** From one pose of an arm to another that may move: up first, then over, and down at the end, with the fingers wide for what is to be taken. */
+export function over(from: ArmPose, to: ArmPose, s: number, takes: boolean): ArmPose {
+  const way = ease((s - .16) / .68), up = ease(Math.min(s, 1 - s) / .34), far = Math.min(1, from.wrist.distanceTo(to.wrist) / 2.5);
+  const all = (key: 'out' | 'inward' | 'forward' | 'open' | 'flat') => mix(from[key], to[key], way);
+  const wrist = from.wrist.clone().lerp(to.wrist, way).add(V(.45 * far, .5 + .2 * far, .5 * far).multiplyScalar(up));
+  return { wrist, out: all('out'), inward: all('inward'), forward: all('forward'), open: all('open') + (takes ? 1.1 * ease(Math.min(s / .4, (1 - s) / .12)) : 0), flat: all('flat') };
 }
+/** Joy over a hand that was won. */
+export const GLAD = 1.7;
+export function glad(t: number): Pose {
+  const pitch = .05 * (pulse(t, .1, .85) + pulse(t, .85, 1.6));
+  return { ...rest, pitch, eyes: { ...withEyes(pitch, 0), happy: ease(t / .25) * (1 - ease((t - GLAD + .25) / .25)) } };
+}
+
+/** What the robots do while the learner thinks: nothing at first, and then one of them something small, less and less often. */
+export const WAITING = (() => {
+  const all = [
+    { length: NOD, says: '頷く', at: () => (t: number) => nod(t) },
+    { length: crossLength(1.8), says: '腕を組む', at: () => (t: number) => cross(t) },
+    { length: GLANCE, says: '相手を見る', at: (n: number) => (t: number) => glance(t, n % 2 ? 1 : -1) },
+  ];
+  let from = 5;
+  return Array.from({ length: 14 }, (_, n) => {
+    const { length, says, at } = all[n % all.length]!, one = { from, length, says, seat: ([2, 1, 3] as const)[(n + Math.floor(n / 3)) % 3]!, at: at(n) };
+    from += length + 2.5 + n * .7;
+    return one;
+  });
+})();
 export const armsOf = (pose: Pose) => SIDES.map(side => [side, pose.arms[side]] as const);

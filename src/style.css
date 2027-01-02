@@ -41,6 +41,8 @@ button:disabled { cursor: default; }
 .message > span { background: #0b1713d9; border-radius: 17px; padding: 4px 15px; font-size: 14px; max-width: calc(100% - 276px); text-align: center; }
 .message .part { display: inline-block; }
 .message, .waiting { --tile: 17px; }
+/* Where the window is low, the face of the far robot is right below. */
+@media (max-height: 360px) { .message { top: 3px; } .message > span { font-size: 12px; line-height: 1.35; padding: 2px 13px; } }
 .message em, .waiting em { font-style: normal; font-weight: 700; color: #ffb598; }
 .waiting { position: absolute; bottom: 150px; left: calc(80px + env(safe-area-inset-left, 0px)); background: #0b1713d9; border-radius: 99px; padding: 3px 12px; font-size: 13px; white-space: nowrap; pointer-events: none; }
 .waiting .tile, .message .tile { margin: 0 3px 0 5px; }

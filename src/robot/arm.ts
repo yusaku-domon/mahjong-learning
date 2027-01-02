@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { FINGER, fingerRoot, FINGERS, LINK, OUTSIDE } from './shape';
+import { FINGER, fingerRoot, FINGERS, LINK, OUTSIDE, PAD } from './shape';
 
 /**
  * Where the elbow goes when the wrist is at a place, seen from the head, for the right arm; the left arm is its mirror image.
@@ -19,7 +19,17 @@ export function bend(wrist: Vector3, out: number): { elbow: Vector3; wrist: Vect
 export type Grip = Readonly<{ open: number; flat: number }>;
 /** From the wrist to the middle of a tile that is held, and from the wrist to the hand. */
 export const HOLD = .73, PALM = .20;
+/** An arm is never stretched all the way, as the elbow would snap straight. */
+const FULL = .96;
+/** The nearest place to `wrist` that the arm reaches with ease. */
+export function within(wrist: Vector3, out: number): Vector3 {
+  const aside = Math.max(-LINK * .9, Math.min(LINK * .9, wrist.x - out)), r1 = Math.sqrt(LINK ** 2 - (out - OUTSIDE.x) ** 2), r2 = Math.sqrt(LINK ** 2 - aside ** 2);
+  const dy = wrist.y - OUTSIDE.y, dz = wrist.z - OUTSIDE.z, far = Math.hypot(dy, dz) || 1e-6, k = Math.max(Math.abs(r1 - r2) + .1, Math.min((r1 + r2) * FULL, far)) / far;
+  return new Vector3(out + aside, OUTSIDE.y + dy * k, OUTSIDE.z + dz * k);
+}
 const TIP = { held: .305, wide: .09, down: -.50, flat: { down: -.655, aside: .16 } } as const;
+/** How far the fingers open for something that is so deep, from its middle to its side. */
+export const gripFor = (deep: number) => (deep + PAD + .005 - TIP.held) / TIP.wide;
 /** The knuckle and the tip of a finger, seen from the hand. */
 export function finger(f: typeof FINGERS[number], { open, flat }: Grip): { root: Vector3; knuckle: Vector3; tip: Vector3 } {
   const root = fingerRoot(f), aside = TIP.held + open * TIP.wide;

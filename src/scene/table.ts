@@ -1,28 +1,18 @@
 import * as THREE from 'three';
 import { DEAD_WALL, displayHand, doraIndicators, emptied, faceOf, isOpen, type Game, type Seat, type Tile } from '../core/game';
-import { SeatAvatars } from './avatars';
-import { atSeat, handPose, INDICATOR_SLOT, isIndicator, meldPoses, opening, riverPose, SEATS, SMALL, TILE, wallPose, type Place } from './layout';
+import { atSeat, handPose, INDICATOR_SLOT, isIndicator, meldPoses, opening, riverPose, SEATS, SMALL, TILE, wallPose } from './layout';
+import { carry, LIFT, pose, REACH, type Pose } from './flight';
 import { DicePair, ROLL_MS } from './dice';
+import { SeatRobots } from './robots';
 import { Room } from './room';
 import { TileMaterials, tileGeometry } from './tiles';
 import { aim, LOOK_LIMIT, ROBOT, type Margins } from './view';
 
-type Pose = { position: THREE.Vector3; rotation: THREE.Quaternion; scale: THREE.Vector3 };
 export type Box = { left: number; top: number; width: number; height: number };
-type Flight = { from: Pose; to: Pose; started: number; duration: number; arc: number; done: () => void };
-/** `arc` is how high the tile is carried. */
-export type Move = { delay?: number; duration?: number; arc?: number };
+type Flight = { from: Pose; to: Pose; started: number; duration: number; arc: number; held: boolean; done: () => void };
+/** `arc` is how high the tile is carried, and `by` who carries it: the hand of a robot first goes to the tile. */
+export type Move = { delay?: number; duration?: number; arc?: number; by?: Seat };
 
-const UP = new THREE.Vector3(0, 1, 0);
-const RIGHT = new THREE.Vector3(1, 0, 0);
-
-function pose({ position, angle, lean }: Place, scale: number): Pose {
-  return {
-    position: new THREE.Vector3(...position),
-    rotation: new THREE.Quaternion().setFromAxisAngle(UP, angle).multiply(new THREE.Quaternion().setFromAxisAngle(RIGHT, lean)),
-    scale: new THREE.Vector3(scale, scale, scale),
-  };
-}
 const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value));
 
 function selectionOutline(): THREE.Group {
@@ -57,7 +47,13 @@ export class TableScene {
   private tiles = new Map<string, THREE.Mesh>();
   private geometry = tileGeometry();
   private materials: TileMaterials;
-  private avatars = new SeatAvatars();
+  private robots = new SeatRobots();
+  private alarm = 0;
+  private idled = 0;
+  private tempo = 1;
+  /** How long the robots take for everything, as the learner likes it. */
+  get pace() { return this.tempo; }
+  set pace(pace: number) { this.tempo = this.robots.pace = pace; }
   private outline = selectionOutline();
   private room: Room;
   private observer: ResizeObserver;
@@ -82,9 +78,7 @@ export class TableScene {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.25;
-    this.scene.add(this.tileRoot, this.avatars.group, this.dice.group);
-    this.avatars.group.children.forEach((p, i) => p.position.set(...atSeat((i + 1) as Seat, 0, 0, ROBOT.z)));
-    this.avatars.group.position.y = ROBOT.drop;
+    this.scene.add(this.tileRoot, this.robots.group, this.dice.group);
     this.room = new Room(this.scene, this.renderer);
     this.observer = new ResizeObserver(() => this.paint());
     this.observer.observe(canvas);
@@ -139,10 +133,13 @@ export class TableScene {
           void this.fly(from, key, far ? { duration: 340, arc: way < 0 ? .46 : .02 } : { duration: 130, arc: 0 });
         }
       }
-      for (const { id, kind, red, place, size } of meldPoses(game, seat)) {
+      // A robot takes the claimed tile, or one of its own, and the others come along.
+      const sets = meldPoses(game, seat), moved = sets.filter(({ id }) => { const was = before.get('tile-' + id); return was && !was.key.startsWith('meld'); });
+      const lead = seat === 0 ? undefined : moved.find(({ id }) => before.get('tile-' + id)!.key.startsWith('river')) ?? moved[0];
+      for (const { id, kind, red, place, size } of sets) {
         const key = 'meld-' + id, from = before.get('tile-' + id);
         this.addTile(key, kind === null ? null : { kind, ...(red && { red }) }, pose(place, size), kind === null ? undefined : alike(kind));
-        if (from && from.pose.position.distanceTo(this.poseOf(key)!.position) > .002) void this.fly(from.pose, key, from.key === key ? { duration: 130, arc: 0 } : { duration: 380, arc: .34 });
+        if (from && from.pose.position.distanceTo(this.poseOf(key)!.position) > .002) void this.fly(from.pose, key, from.key === key ? { duration: 130, arc: 0 } : { duration: 380, arc: .34, ...(lead && (lead.id === id ? { by: seat } : { delay: REACH * this.pace })) });
       }
       const { river, riichi } = game.players[seat]!;
       river.forEach((t, i) => this.addTile('river-' + t.id, t, pose(riverPose(seat, i, t.id, riichi?.at), SMALL),
@@ -193,14 +190,17 @@ export class TableScene {
   }
   /** Brings tiles from the wall to the places of a hand. `places` are the tiles that will stand there in the end. */
   async take(game: Game, seat: Seat, slots: readonly number[], tiles: readonly Tile[], places: readonly number[]): Promise<void> {
-    await Promise.all(slots.map((slot, i) => {
+    const wait = seat === 0 ? 0 : REACH;
+    const flights = slots.map((slot, i) => {
       const from = this.poseOf('wall-' + slot), old = this.tiles.get('wall-' + slot), t = tiles[i]!, own = seat === 0;
       if (!from || !old) return;
       old.removeFromParent();
       this.tiles.delete('wall-' + slot);
       this.addTile('hand-' + t.id, own ? t : null, pose(handPose(game, seat, places[i]!), own ? 1 : SMALL));
-      return this.fly(from, 'hand-' + t.id, { duration: 250, delay: Math.floor(i / 2) * 25, arc: .3 });
-    }));
+      return this.fly(from, 'hand-' + t.id, { duration: 250, delay: wait + (seat === 0 ? Math.floor(i / 2) * 25 : 0), arc: .3 });
+    });
+    this.carry(seat, tiles.map(t => 'hand-' + t.id), wait);
+    await Promise.all(flights);
   }
   /** Lifts a tile of the own hand with the finger, which has moved up by so many pixels. */
   raise(key: string, pixels: number) {
@@ -218,41 +218,53 @@ export class TableScene {
   }
   get moving(): boolean { return this.flights.size > 0; }
   /** Moves a tile to where it was put, from another place. */
-  fly(from: Pose | null, key: string, { delay = 0, duration = 300, arc = .2 }: Move = {}): Promise<void> {
+  fly(from: Pose | null, key: string, { delay = 0, duration = 300, arc = .2, by = 0 }: Move = {}): Promise<void> {
     const tile = this.tiles.get(key);
     if (!from || !tile || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
     this.flights.get(tile)?.done();
     // A tile that is still moving keeps its goal.
     const to = this.flights.get(tile)?.to ?? this.poseOf(key)!;
+    const wait = by === 0 ? delay : REACH * this.pace;
     return new Promise(done => {
-      this.flights.set(tile, { from, to, started: performance.now() + delay, duration, arc, done });
+      this.flights.set(tile, { from, to, started: performance.now() + wait, duration: by === 0 ? duration : duration * this.pace, arc: by === 0 ? arc : LIFT, held: by !== 0, done });
       this.move(performance.now());
+      if (by !== 0) this.carry(by, [key], wait);
       this.keepMoving();
     });
   }
-  /** Lets the robot of a seat reach out with its arm. */
-  reach(seat: Seat) {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    this.avatars.play(seat);
+  /** Lets the hand of a robot go to tiles that are about to move, and along with them. */
+  private carry(seat: Seat, keys: readonly string[], lasts: number) {
+    const tiles = keys.flatMap(key => this.tiles.get(key) ?? []), to = tiles.flatMap(tile => this.flights.get(tile)?.to ?? []);
+    if (seat === 0 || !to.length || to.length < tiles.length) return;
+    this.robots.take(seat, tiles, to.map(p => ({ position: p.position, quaternion: p.rotation, scale: p.scale })), performance.now(), lasts);
+  }
+  private get still() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  /** The robots wait for the learner, and pass the time. */
+  wait(on: boolean) {
+    this.robots.wait(on && !this.still, performance.now());
     this.keepMoving();
   }
+  /** The learner has won: applause from everybody. */
+  cheer(times = 4) { if (!this.still) { this.robots.cheer(times, 1.25 / this.pace, performance.now()); this.keepMoving(); } }
+  glad(seat: Seat) { if (!this.still) { this.robots.glad(seat, performance.now()); this.keepMoving(); } }
   private keepMoving() { if (!this.frame) this.frame = requestAnimationFrame(this.step); }
   private step = (now: number) => {
     this.frame = 0;
-    const reaching = this.avatars.update(now), moving = this.flights.size > 0 || this.roll !== null;
+    clearTimeout(this.alarm);
+    const moving = this.flights.size > 0 || this.roll !== null;
     this.move(now);
-    if (moving || reaching) this.paint();
-    if (this.flights.size || this.roll || reaching) this.keepMoving();
+    // The hands follow the tiles. What the robots do by themselves is shown at half the rate.
+    if (!moving && this.robots.idle(now) && now - this.idled < 25) { this.keepMoving(); return; }
+    this.idled = now;
+    const { more, changed } = this.robots.update(now), { due } = this.robots;
+    if (moving || changed) this.paint();
+    if (this.flights.size || this.roll || more) this.keepMoving();
+    else if (due !== null) this.alarm = window.setTimeout(() => this.keepMoving(), Math.max(0, due - performance.now()));
   };
   private move(now: number) {
     for (const [tile, f] of [...this.flights]) {
-      const u = Math.min(1, Math.max(0, (now - f.started) / f.duration)), e = u * u * (3 - 2 * u);
-      if (u === 1) { this.settle(tile, f); continue; }
-      tile.position.lerpVectors(f.from.position, f.to.position, e);
-      // Carried in a bow, and put down with a little snap.
-      tile.position.y += Math.sin(Math.PI * u ** 1.25) * f.arc;
-      tile.quaternion.slerpQuaternions(f.from.rotation, f.to.rotation, Math.min(1, e * 1.15));
-      tile.scale.lerpVectors(f.from.scale, f.to.scale, e);
+      const u = Math.min(1, Math.max(0, (now - f.started) / f.duration));
+      if (u === 1) this.settle(tile, f); else carry(tile, f.from, f.to, f.arc, u, f.held);
     }
     const r = this.roll;
     if (!r) return;
@@ -265,6 +277,7 @@ export class TableScene {
     tile.position.copy(f.to.position);
     tile.quaternion.copy(f.to.rotation);
     tile.scale.copy(f.to.scale);
+    this.robots.release(tile, performance.now());
     f.done();
   }
   /** Ends all movements at once. */
@@ -306,17 +319,18 @@ export class TableScene {
     const left = Math.min(...spots.map(p => p.x)), top = Math.min(...spots.map(p => p.y));
     return { left, top, width: Math.max(...spots.map(p => p.x)) - left, height: Math.max(...spots.map(p => p.y)) - top };
   }
-  /** The place of the name: over the head of a robot at the side, on the chest of the far one. */
+  /** The place of the name: on the lower edge of the screen. */
   nameSpot(seat: Exclude<Seat, 0>): { x: number; y: number } {
-    return this.spot(new THREE.Vector3(...atSeat(seat, 0, seat === 2 ? .7 : ROBOT.head, ROBOT.z)));
+    return this.spot(new THREE.Vector3(...atSeat(seat, 0, ROBOT.foot + .03, ROBOT.z - .1)));
   }
   dispose() {
     this.land();
     this.room.dispose();
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.alarm);
     this.observer.disconnect();
     this.canvas.removeEventListener('webglcontextrestored', this.restore);
-    this.avatars.dispose();
+    this.robots.dispose();
     this.dice.dispose();
     this.outline.traverse(o => {
       if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }

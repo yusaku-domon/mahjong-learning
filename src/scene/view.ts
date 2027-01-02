@@ -3,8 +3,8 @@ import { OWN_HAND } from './layout';
 
 /** Space in CSS pixels that the picture leaves for the buttons and the text over it. */
 export type Margins = { side: number; top: number; bottom: number };
-/** Where the robots sit, and how high they are after moving them down a little, to keep their heads in view. */
-export const ROBOT = { z: 3.2, drop: -.12, head: 1.5 } as const;
+/** Where the robots hang, and how large they are: the arms just pass over the tiles that stand on the table. `head` and `foot` are the edges of a screen. */
+export const ROBOT = { z: 3.2, y: 1.38, scale: .5, head: 1.57, foot: .25 } as const;
 const EYE = { y: 2.3, z: 4.6 } as const;
 export const LOOK_LIMIT = { x: .25, y: .2 } as const;
 

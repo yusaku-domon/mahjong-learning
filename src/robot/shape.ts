@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * how it is put together differs. Every part belongs to one bone, and lies in the space of that bone.
  * The middle of the screen is at x = 0, and the robot looks along +z.
  */
-export const LINK = 2.9, FINGER = { upper: .34, lower: .29 } as const;
+export const PAD = .05, LINK = 2.9, FINGER = { upper: .34, lower: .29 } as const;
 export const SHOULDER = new Vector3(1.10, -.18, -.72), OUTSIDE = new Vector3(2.9, -.64, -.8);
 /** The hinge at the top of the lower support, where the support ends, and that end as the body sees it. */
 const ASIDE = .176, LOW = -1.35;
@@ -182,7 +182,7 @@ function arm(k: Kit, side: Side) {
     on(`upper${i}`).rod(V(0, -FINGER.upper / 2, 0), V(0, FINGER.upper / 2, 0), .032, 'edge', 12);
     on(`lower${i}`).rod(V(0, -FINGER.lower / 2, 0), V(0, FINGER.lower / 2, 0), .035, 'black', 12);
     on(`joint${i}`).ball(f.side < 0 ? .040 : .047, 'steel', undefined, 14);
-    on(`pad${i}`).ball(.05, 'rubber', undefined, 14);
+    on(`pad${i}`).ball(PAD, 'rubber', undefined, 14);
   });
 }
 export function partsOf(): Part[] {

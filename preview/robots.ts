@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { HOLD } from '../src/robot/arm';
-import { clap, clapLength, cross, crossLength, rest, turn, waiting, type Pose } from '../src/robot/motion';
+import { clap, clapLength, cross, crossLength, rest, turn, WAITING, type Pose } from '../src/robot/motion';
 import { Robot, RobotLook } from '../src/robot/robot';
 import { blinkAt, Screen } from '../src/robot/screen';
 import './robots.css';
@@ -64,8 +64,9 @@ function momentAt(name: Name, t: number): Moment {
     return { ...all, busy: who };
   }
   if (name === 'wait') {
-    const each = SEATS.map((_, s) => waiting(t, s)), doing = each.flatMap(({ says }, s) => says === '待つ' ? [] : [`${SEATS[s]!.name}が${says}`]);
-    return { ...all, poses: each.map(e => e.pose), says: `あなたの番を待つ　${doing.join('、')}` };
+    // The seats of the game go from the learner's right to the left.
+    const now = WAITING.find(w => t >= w.from && t < w.from + w.length), who = now ? [2, 3, 1].indexOf(now.seat) : -1;
+    return { ...all, poses: SEATS.map((_, s) => s === who ? now!.at(t - now!.from) : rest), says: `あなたの番を待つ　${now ? `${SEATS[who]!.name}が${now.says}` : ''}` };
   }
   if (name === 'cross') return { ...all, poses: SEATS.map((_, s) => s === seat ? cross(t) : rest), says: `${SEATS[seat]!.name}　腕を組む` };
   return { ...all, poses: SEATS.map((_, s) => clap(t - s * .09, CLAPS)), says: '勝利　拍手', cheer: Math.max(0, t - .6) };
