@@ -1,4 +1,5 @@
 import type { Options, Match } from './core/match';
+import type { Board, Size, Wits } from './core/memory';
 import type { Saved } from './core/practice';
 import type { Entry } from './records';
 
@@ -15,8 +16,8 @@ export function speedOf(kept: unknown): number {
   const speed = typeof kept === 'number' ? kept : FORMER[String(kept)] ?? NaN;
   return Number.isFinite(speed) ? Math.round(Math.min(SPEED.max, Math.max(SPEED.min, speed)) / SPEED.step) * 5 / 100 : USUAL.speed;
 }
-export type Settings = Readonly<{ readings: boolean; tips: boolean; deal: boolean; speed: number; options: Options }>;
-export const USUAL: Settings = { readings: true, tips: true, deal: true, speed: 2, options: { length: 'east', level: 'normal', rules: { red: false, doubleRon: false } } };
+export type Settings = Readonly<{ readings: boolean; tips: boolean; deal: boolean; speed: number; options: Options; memory: Readonly<{ size: Size; wits: Wits }> }>;
+export const USUAL: Settings = { readings: true, tips: true, deal: true, speed: 2, options: { length: 'east', level: 'normal', rules: { red: false, doubleRon: false } }, memory: { size: 24, wits: 'normal' } };
 const SESSION = 'mahjong-game-1', SETTINGS = 'mahjong-settings-1', RECORDS = 'mahjong-records-1';
 const MOST_RECORDS = 500;
 
@@ -35,7 +36,7 @@ export const saveSession = (session: Session | null): boolean => write(SESSION, 
 /** What is missing or unknown is as usual. */
 export function loadSettings(): Settings {
   const kept = read<Partial<Settings>>(SETTINGS) ?? {}, options = { ...USUAL.options, ...kept.options };
-  return { ...USUAL, ...kept, speed: speedOf(kept.speed), options: { ...options, rules: { ...USUAL.options.rules, ...options.rules } } };
+  return { ...USUAL, ...kept, speed: speedOf(kept.speed), options: { ...options, rules: { ...USUAL.options.rules, ...options.rules } }, memory: { ...USUAL.memory, ...kept.memory } };
 }
 export const saveSettings = (settings: Settings): boolean => write(SETTINGS, settings);
 export function loadRecords(): Entry[] {
@@ -49,3 +50,17 @@ export function addRecord(entry: Entry): void {
 }
 export const saveRecords = (entries: readonly Entry[]): boolean => write(RECORDS, entries.slice(-MOST_RECORDS));
 export const clearRecords = (): boolean => write(RECORDS, null);
+
+/** A game of concentration that was left, and how the ones before ended. */
+const BOARD = 'memory-game-1', BOARDS = 'memory-records-1';
+export type Played = Readonly<{ at: number; size: Size; wits: Wits; place: number; pairs: number }>;
+export function loadBoard(): Board | null {
+  const kept = read<Board>(BOARD);
+  return Array.isArray(kept?.kinds) && Array.isArray(kept.taken) && kept.taken.length === kept.kinds.length && Array.isArray(kept.open) && Array.isArray(kept.shown) ? kept : null;
+}
+export const saveBoard = (board: Board | null): boolean => write(BOARD, board);
+export function loadPlayed(): Played[] {
+  const kept = read<Played[]>(BOARDS);
+  return Array.isArray(kept) ? kept : [];
+}
+export const addPlayed = (one: Played): boolean => write(BOARDS, [...loadPlayed(), one].slice(-MOST_RECORDS));

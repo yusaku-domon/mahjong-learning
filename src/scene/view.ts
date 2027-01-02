@@ -13,14 +13,16 @@ export const ROBOT = { z: 3.6, y: 2.1, scale: .75, hand: 2 / 3, head: 2.45, foot
 const FAR = { y: 1.57, z: 3.2 } as const;
 /** From this height on, the whole screens are in view, under the two lines of the message. */
 const TALL = { from: 600, message: 56 } as const;
-const EYE = { y: 2.3, z: 4.6 } as const;
+export type Eye = Readonly<{ y: number; z: number }>;
+/** Where the player looks from, and where from at a game whose tiles lie flat in the middle: higher and nearer, to read them. */
+export const EYE: Eye = { y: 2.3, z: 4.6 }, OVER: Eye = { y: 3, z: 4.2 };
 export const LOOK_LIMIT = { x: .25, y: .2 } as const;
 
 /**
  * Sits the viewer at the table. The own hand fills the width between the buttons with its foot at
  * the bottom margin, and the far side is still in view.
  */
-export function aim(camera: PerspectiveCamera, width: number, height: number, margins: Margins, lookX = 0, lookY = 0): void {
+export function aim(camera: PerspectiveCamera, width: number, height: number, margins: Margins, lookX = 0, lookY = 0, eye = EYE): void {
   const point = new Vector3();
   const onScreen = (x: number, y: number, z: number) => point.set(x, y, z).project(camera);
   const foot = -1 + 2 * margins.bottom / height;
@@ -32,7 +34,7 @@ export function aim(camera: PerspectiveCamera, width: number, height: number, ma
     camera.updateProjectionMatrix();
   };
   camera.aspect = width / height;
-  camera.position.set(0, EYE.y, EYE.z);
+  camera.position.set(0, eye.y, eye.z);
   for (camera.fov = 22; camera.fov < 75; camera.fov += .5) {
     let low = 0, high = 1.5;
     for (let i = 0; i < 22; i++) {
@@ -43,7 +45,7 @@ export function aim(camera: PerspectiveCamera, width: number, height: number, ma
     if (onScreen(2.2, .1, OWN_HAND.z + .12).x <= edge && (tall ? onScreen(0, ROBOT.head, -ROBOT.z).y <= top && onScreen(ROBOT.z, ROBOT.head, 0).y <= top : onScreen(0, FAR.y, -FAR.z).y <= top)) break;
   }
   if (lookX || lookY) {
-    camera.position.set(lookX * .5, EYE.y + lookY * .3, EYE.z);
+    camera.position.set(lookX * .5, eye.y + lookY * .3, eye.z);
     camera.rotation.set(camera.rotation.x + lookY * .25, -lookX * .5, 0, 'YXZ');
   }
   camera.updateProjectionMatrix();

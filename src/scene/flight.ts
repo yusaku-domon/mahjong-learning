@@ -1,6 +1,6 @@
 import { Quaternion, Vector3, type Object3D } from 'three';
 import { ease } from '../robot/motion';
-import type { Place } from './layout';
+import { TILE, type Place } from './layout';
 
 /** Where a tile is, how it is turned, and how large it is. */
 export type Pose = { position: Vector3; rotation: Quaternion; scale: Vector3 };
@@ -29,4 +29,15 @@ export function carry(tile: Object3D, from: Pose, to: Pose, arc: number, u: numb
   tile.position.y += (held ? ease(Math.min(u, 1 - u) / .3) : Math.sin(Math.PI * u ** 1.25)) * arc;
   tile.quaternion.slerpQuaternions(from.rotation, to.rotation, Math.min(1, e * 1.15));
   tile.scale.lerpVectors(from.scale, to.scale, e);
+}
+/** The place of a tile on top of one that lies flat. */
+export const onTop = ({ position, scale }: Pose) => position.clone().setY(position.y + TILE[2] * scale.x + .002);
+/** Around which axis a tile is turned over, and how far it comes to the hand for it. */
+export type Turning = Readonly<{ axis: Vector3; toward: Vector3 }>;
+/** Turns a tile over where it lies: up, half a turn, and down again. */
+export function turnOver(tile: Object3D, to: Pose, { axis, toward }: Turning, arc: number, u: number): void {
+  const up = ease(Math.min(u, 1 - u) / .4), turned = ease((u - .22) / .56);
+  tile.position.copy(to.position).addScaledVector(toward, up).addScaledVector(UP, arc * up);
+  tile.quaternion.setFromAxisAngle(axis, Math.PI * (turned - 1)).multiply(to.rotation);
+  tile.scale.copy(to.scale);
 }

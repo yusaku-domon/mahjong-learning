@@ -228,3 +228,21 @@ button:disabled { cursor: default; }
   #stage { visibility: hidden; }
   .turn-device { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; font-size: 18px; font-weight: 600; padding: 20px; }
 }
+
+/* The page of all games. */
+.games { display: flex; justify-content: center; gap: 14px; width: 100%; --tile: 30px; } .games .row { justify-content: center; margin-bottom: 8px; }
+.entry.game { max-width: 270px; padding: 16px 14px 14px; } .entry.game b { font-size: 21px; } .entry.game em { display: inline-block; margin-top: 6px; font-style: normal; font-size: 12px; font-weight: 700; color: var(--latest); }
+.entry.game:hover { border-color: var(--accent); background: #2a4739f5; }
+.home > .plain { background: #0b1713d9; }
+
+/* Concentration. */
+.spots { position: absolute; inset: 0; pointer-events: none; }
+.spot { position: absolute; border-radius: 6px; pointer-events: auto; } .spot:disabled { pointer-events: none; }
+.spot::before { content: ""; position: absolute; inset: -4px; }
+.name[data-seat="0"] { transform: none; left: calc(80px + env(safe-area-inset-left, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); font-size: 14px; padding: 3px 13px; }
+.info b { font-size: 17px; }
+.start-panel { width: min(580px, calc(100% - 40px)); } .start-panel p { margin: 4px 0 6px; } .start-panel .told { margin: 0; color: var(--soft-ink); } .start-panel footer { padding-top: 10px; } .start-panel .choice:nth-last-child(2) { border: 0; }
+/* The player across may be glad, so the end is told over the empty cloth. */
+.end-panel { width: min(460px, calc(100% - 40px)); top: auto; bottom: 24%; } @media (max-height: 560px) { .end-panel { bottom: 8px; } } .end-panel .row { gap: 10px; justify-content: flex-end; }
+.flat-spots { left: 90px; right: 20px; top: 40px; bottom: 50px; display: grid; grid-template-columns: repeat(6, 1fr); place-items: center; --tile: 30px; }
+.flat-spots .spot { position: relative; } .tile.back { background: #1f7a5a; }
