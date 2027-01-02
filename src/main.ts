@@ -3,13 +3,14 @@ import { CALL_NAMES, displayHand, doraIndicators, doraOf, FACE_COUNT, faceName, 
 import type { Level } from './core/bot';
 import { handSeed, newMatch, settingOf, settle, type Match, type Options } from './core/match';
 import { Practice, type Advice, type Wait } from './core/practice';
-import { autoPanel, forgetPanel, helpPanel, homePage, installPanel, menuPanel, practicePanel, recordPanel, replacePanel, settingsPanel, setupPanel, yakuPanel } from './panels';
+import { autoPanel, forgetPanel, helpPanel, homePage, installPanel, menuPanel, practicePanel, recordPanel, replacePanel, settingsPanel, setupPanel, speedPlace, speedText, yakuPanel } from './panels';
 import { entryOf } from './records';
 import { backupName, handOver, merge, MOST_BYTES, readBackup, writeBackup } from './backup';
 import { addableOn, keepOffline, switchOver } from './offline';
 import { finalPanel, resultPanel } from './result';
-import { addRecord, clearRecords, loadRecords, loadSession, loadSettings, saveRecords, saveSession, saveSettings, type Session, type Settings } from './store';
+import { addRecord, clearRecords, loadRecords, loadSession, loadSettings, saveRecords, saveSession, saveSettings, SPEED, speedOf, type Session, type Settings } from './store';
 import { mountScorePreview, SCORE_PANEL } from './scorePreview';
+import { NEXT, PAUSE } from './scene/flight';
 import { TableScene } from './scene/table';
 import { loadTileFont } from './scene/tileFont';
 import { tileArt } from './tile-art';
@@ -203,7 +204,11 @@ function waiting(): string {
   return `<p class="waiting">待ち ${waitList(practice.count(waits))}${isFuriten(practice.game, 0) ? ' <em>フリテン</em>' : ''}${lacking(waits.length, bare)}</p>`;
 }
 /** What lies open stays where it was scrolled to. */
+/** The slider is held. */
+let sliding = false;
 function write(html: string) {
+  // A slider that is drawn anew slips from the finger.
+  if (sliding) return;
   const focused = (document.activeElement as HTMLElement | null)?.dataset.key, was = over.querySelector<HTMLElement>('.panel'), top = was?.scrollTop ?? 0;
   over.innerHTML = html;
   const open = over.querySelector<HTMLElement>('.panel');
@@ -213,6 +218,9 @@ function write(html: string) {
 function render() {
   const { game, canAct, selected } = practice, panel = panels.at(-1);
   stage.classList.toggle('at-home', view === 'home');
+  // The deal has its own time.
+  if (scene) scene.pace = dealing === null ? pace() : 1;
+  scene?.wait(view === 'table' && dealing === null && !panel && !score.open && !shout && (canAct || !!practice.claim));
   if (view === 'home') { write(panel ? `<div class="veil"></div>${panelPage(panel)}` : `<div class="veil"></div>${homePage(loadSession(), loadRecords(), fresh ? 'fresh' : addable)}`); return; }
   const indicators = doraIndicators(game).map(t => t.kind), best = advice(), auto = practice.autoWin || practice.quiet || practice.autoThrow;
   if (!practice.claim) choosing = false;
@@ -234,7 +242,7 @@ function render() {
   if (now !== up.calls) up = { calls: now, since: performance.now() };
   // While the tiles are dealt, the table runs by itself.
   if (dealing !== null) { place(); return; }
-  if (scene) scene.sync(game, selected); else place();
+  if (scene) { scene.sync(game, selected); } else place();
 }
 /** Lays the buttons of the hand and the names over their places in the picture. */
 function place() {
@@ -272,21 +280,26 @@ function place() {
   over.querySelectorAll<HTMLElement>('.name').forEach(label => {
     const seat = Number(label.dataset.seat) as Exclude<Seat, 0>, { x, y } = scene!.nameSpot(seat);
     label.style.left = Math.max(96, Math.min(stage.clientWidth - 96, x)) + 'px';
-    // Over the heads at the sides, and on the chest of the far one, whose head is right below the message.
-    label.style.top = (seat === 2 ? Math.min(y, free - label.offsetHeight / 2) : Math.max(label.offsetHeight + 4, y) - label.offsetHeight / 2) + 'px';
+    label.style.top = (seat === 2 ? Math.min(y, free - label.offsetHeight / 2) : y) + 'px';
   });
 }
 /** How a discard is put down. */
 const PUT_DOWN = { duration: 260, arc: .26 };
 const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 /** Waits while the others play, as long as the learner likes it. */
-const beat = (ms: number) => pause(ms * { slow: 1.7, normal: 1, fast: .45 }[settings.speed]);
+const beat = (ms: number) => pause(ms * pace());
+/** Waits for something to be read or seen. It gets shorter in a fast game, but not longer in a slow one. */
+const glimpse = (ms: number) => pause(ms * Math.min(1, pace()));
+/** Until the robot has put down the tiles that it called. */
+const settled = (ms: number) => pause(Math.max(ms * Math.min(1, pace()), 650 * pace()));
+/** How long the robots take, where all times are given for twice the leisurely speed. */
+const pace = () => 2 / settings.speed;
 /** Shows what a player calls out for a moment. */
-async function callOut(seat: Seat, text: string, ms: number) {
+async function callOut(seat: Seat, text: string, ms: number, wait = glimpse) {
   const said = shout = { seat, text };
   render();
   news(`${SEAT_NAMES[seat]}、${text}`);
-  await beat(ms);
+  await wait(ms);
   if (shout === said) shout = null;
 }
 /** Lets the last move be seen, and then shows the result, unless something else is being read. */
@@ -295,12 +308,16 @@ async function end(token: number) {
   if (done?.over) addRecord(entryOf(done, Date.now()));
   page = 0;
   if (result?.kind === 'win') {
-    for (const { winner } of result.wins) { await callOut(winner, result.from === null ? 'ツモ' : 'ロン', 1300); if (token !== run) return; }
+    for (const { winner } of result.wins) {
+      if (winner === 0) scene?.cheer(); else scene?.glad(winner);
+      await callOut(winner, result.from === null ? 'ツモ' : 'ロン', winner === 0 ? 2600 : 1300);
+      if (token !== run) return;
+    }
   } else if (result) {
     banner = { title: result.mangan.length ? '流し満貫' : REASONS[result.reason], text: result.reason === 'wall' && !result.mangan.length ? '山がなくなりました' : '' };
     render();
     news(ending(practice.game));
-    await beat(1300);
+    await glimpse(1300);
     if (token !== run) return;
     banner = null;
   }
@@ -316,8 +333,7 @@ function newSet(before: Game, game: Game): { seat: Seat; text: string } | null {
 }
 /** The tiles go to the table by themselves, while the call is shown. */
 async function showSet({ seat, text }: { seat: Seat; text: string }, token: number) {
-  if (seat !== 0) scene?.reach(seat);
-  await callOut(seat, text, 1000);
+  await callOut(seat, text, 1000, seat === 0 ? glimpse : settled);
   if (token === run) render();
 }
 /** Plays the others, one move after the other, until the learner can choose. */
@@ -326,8 +342,7 @@ async function play(token: number) {
   while (token === run && !practice.canAct && !practice.claim && !practice.finished) {
     const before = practice.game, draws = before.phase === 'draw';
     // After riichi the own tile goes by itself, but not before it was seen.
-    if (before.phase === 'discard' && before.turn === 0) { await beat(420); if (token !== run) return; }
-    if (draws && before.turn !== 0) scene?.reach(before.turn);
+    if (before.phase === 'discard' && before.turn === 0) { await glimpse(420); if (token !== run) return; }
     const from = draws ? scene?.poseOf('wall-' + nextSlot(before)) : null;
     const hands = draws ? null : new Map(before.players[before.turn]!.hand.map(t => [t.id, scene?.poseOf('hand-' + t.id) ?? null]));
     practice.advance();
@@ -340,13 +355,14 @@ async function play(token: number) {
     render();
     if (practice.finished) break;
     if (draws) {
-      await scene?.fly(from ?? null, 'hand-' + game.drawnId);
+      await scene?.fly(from ?? null, 'hand-' + game.drawnId, { by: before.turn });
       // A tile that is pressed on its way goes on from there.
       while (token === run && scene?.moving) await pause(40);
       if (token === run && !practice.canAct && !practice.finished) await beat(90);
     } else {
       const thrown = game.players[before.turn]!.river.at(-1)!;
-      await Promise.all([scene?.fly(hands!.get(thrown.id) ?? null, 'river-' + thrown.id, PUT_DOWN), beat(declared ? 1000 : 400)]);
+      await Promise.all([scene?.fly(hands!.get(thrown.id) ?? null, 'river-' + thrown.id, { ...PUT_DOWN, by: before.turn }), glimpse(declared ? 1000 : 400)]);
+      if (before.turn !== 0 && token === run) await beat(PAUSE);
       if (declared) { shout = null; if (token === run) render(); }
     }
   }
@@ -411,9 +427,8 @@ async function deal(token: number) {
       if (over()) return;
       const seat = ((game.round.dealer + turn) % 4) as Seat, first = round < 3 ? round * 16 + turn * 4 : 48 + turn;
       const slots = Array.from({ length: size }, (_, i) => first + i), at = slots.map((_, i) => round * 4 + i);
-      if (seat) stage.reach(seat);
       taken.push(stage.take(game, seat, slots, at.map(i => hands[seat]![i]!), at.map(i => seat ? hands[seat]![i]!.id : sorted[i]!)));
-      await pause(185);
+      await pause(NEXT);
     }
   }
   await Promise.all(taken);
@@ -445,7 +460,7 @@ async function throwChosen() {
   keep();
   render();
   news(`${title(chosen)}を捨て${declares ? 'てリーチし' : ''}ました。`);
-  await Promise.all([scene?.fly(from, 'river-' + chosen.id, PUT_DOWN), beat(declares ? 900 : 400)]);
+  await Promise.all([scene?.fly(from, 'river-' + chosen.id, PUT_DOWN), glimpse(declares ? 900 : 400)]);
   if (token !== run) return;
   shout = null;
   await play(token);
@@ -519,13 +534,24 @@ function resume({ match: of, hand, autoWin, quiet }: Session) {
 /** Opens a panel from the side of the table, or closes it. */
 function toggle(name: Panel) { score.close(); panels = panels.at(-1) === name ? [] : [name]; render(); }
 function change(next: Partial<Settings>) { settings = { ...settings, ...next }; saveSettings(settings); render(); }
+/** Follows the slider, which stays as it is, with all that shows the speed. */
+function tune(slider: HTMLInputElement) {
+  const speed = speedOf(Number(slider.value)), row = slider.closest('.speed')!;
+  settings = { ...settings, speed };
+  saveSettings(settings);
+  if (scene && dealing === null) scene.pace = pace();
+  slider.style.setProperty('--at', speedPlace(speed));
+  slider.ariaValueText = row.querySelector('b')!.textContent = speedText(speed);
+  for (const b of row.querySelectorAll<HTMLElement>('[data-value]')) b.ariaPressed = String(Number(b.dataset.value) === speed);
+  for (const b of row.querySelectorAll<HTMLButtonElement>('[data-by]')) b.disabled = speed === (Number(b.dataset.by) < 0 ? SPEED.min : SPEED.max);
+}
 /** What a setting is given by the button that was pressed. */
 function choice(name: string, value: string) {
   const { options } = settings, yes = value === 'true';
   if (name === 'length') change({ options: { ...options, length: value as Options['length'] } });
   else if (name === 'level') change({ options: { ...options, level: value as Level } });
   else if (name === 'red' || name === 'doubleRon') change({ options: { ...options, rules: { ...options.rules, [name]: yes } } });
-  else if (name === 'speed') change({ speed: value as Settings['speed'] });
+  else if (name === 'speed') change({ speed: speedOf(Number(value)) });
   else if (name === 'tips' || name === 'readings' || name === 'deal') change({ [name]: yes });
 }
 const actions: Record<string, (button: HTMLElement) => void> = {
@@ -552,6 +578,7 @@ const actions: Record<string, (button: HTMLElement) => void> = {
   open(button) { said = ''; panels.push(button.dataset.panel as Panel); render(); },
   close() { panels.pop(); pending = null; render(); },
   set(button) { choice(button.dataset.name!, button.dataset.value!); },
+  faster(button) { change({ speed: speedOf(settings.speed + Number(button.dataset.by) * SPEED.step) }); },
   group(button) { group = Number(button.dataset.han); render(); over.querySelector('.panel')!.scrollTop = 0; },
   page() { page++; render(); },
   resume() { const left = loadSession(); if (left) resume(left); },
@@ -641,7 +668,12 @@ over.addEventListener('click', event => {
   if (dragged) { dragged = false; return; }
   if (!answered) act(buttonAt(event.target));
 });
+const isSlider = (target: EventTarget | null): target is HTMLInputElement => target instanceof HTMLInputElement && target.type === 'range';
+over.addEventListener('input', event => { if (isSlider(event.target)) tune(event.target); });
+/** Draws what had to wait for the slider. */
+function letSlide() { if (sliding) { sliding = false; render(); } }
 over.addEventListener('pointerdown', event => {
+  if (isSlider(event.target)) { sliding = true; return; }
   dragged = answered = false;
   pressed = event.isPrimary ? buttonAt(event.target) : null;
   if ((event.target as HTMLElement).closest('.felt')) drag = { x: event.clientX, y: event.clientY, moved: false };
@@ -669,6 +701,8 @@ function letGo(thrown: boolean) {
   setTimeout(() => { dragged = false; });
   if (thrown && up > FLICK && practice.allows(id)) { practice.selected = id; void throwChosen(); } else render();
 }
+// The slider has its last value only after the finger was lifted.
+for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => setTimeout(letSlide));
 window.addEventListener('pointerup', event => {
   const before = pressed, moved = dragged || drag?.moved;
   pressed = null;

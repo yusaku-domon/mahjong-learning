@@ -4,8 +4,19 @@ import type { Entry } from './records';
 
 /** What is being played, kept in this browser: a hand, and the match that it belongs to. Change the name when its form changes. */
 export type Session = Readonly<{ match: Match | null; hand: Saved; autoWin: boolean; quiet: boolean }>;
-export type Settings = Readonly<{ readings: boolean; tips: boolean; deal: boolean; speed: 'slow' | 'normal' | 'fast'; options: Options }>;
-export const USUAL: Settings = { readings: true, tips: true, deal: true, speed: 'normal', options: { length: 'east', level: 'normal', rules: { red: false, doubleRon: false } } };
+/** How many times as fast as at leisure the robots play. */
+export const SPEED = { min: .5, max: 2, step: .05 } as const;
+/** The speeds that have a button of their own. */
+export const SPEEDS = [.5, .75, 1, 1.5, 2] as const;
+/** What the speeds were called before. */
+const FORMER: Readonly<Record<string, number>> = { slow: 1.5, normal: 2, fast: 2 };
+/** The nearest speed that there is. */
+export function speedOf(kept: unknown): number {
+  const speed = typeof kept === 'number' ? kept : FORMER[String(kept)] ?? NaN;
+  return Number.isFinite(speed) ? Math.round(Math.min(SPEED.max, Math.max(SPEED.min, speed)) / SPEED.step) * 5 / 100 : USUAL.speed;
+}
+export type Settings = Readonly<{ readings: boolean; tips: boolean; deal: boolean; speed: number; options: Options }>;
+export const USUAL: Settings = { readings: true, tips: true, deal: true, speed: 2, options: { length: 'east', level: 'normal', rules: { red: false, doubleRon: false } } };
 const SESSION = 'mahjong-game-1', SETTINGS = 'mahjong-settings-1', RECORDS = 'mahjong-records-1';
 const MOST_RECORDS = 500;
 
@@ -24,7 +35,7 @@ export const saveSession = (session: Session | null): boolean => write(SESSION, 
 /** What is missing or unknown is as usual. */
 export function loadSettings(): Settings {
   const kept = read<Partial<Settings>>(SETTINGS) ?? {}, options = { ...USUAL.options, ...kept.options };
-  return { ...USUAL, ...kept, options: { ...options, rules: { ...USUAL.options.rules, ...options.rules } } };
+  return { ...USUAL, ...kept, speed: speedOf(kept.speed), options: { ...options, rules: { ...USUAL.options.rules, ...options.rules } } };
 }
 export const saveSettings = (settings: Settings): boolean => write(SETTINGS, settings);
 export function loadRecords(): Entry[] {

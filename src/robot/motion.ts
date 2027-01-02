@@ -1,0 +1,166 @@
+import { CatmullRomCurve3, Vector3 } from 'three';
+import { HOLD } from './arm';
+import { SIDES, type Side } from './shape';
+
+/**
+ * How a robot moves. A motion is a pure function of the time in seconds, and both begins and ends at rest, so that
+ * any motion can follow any other without a jump.
+ *
+ * Places are seen from the seat: x = 0 is the middle of the robot, +z is toward the table, and for an arm +x is
+ * outward, so that the same numbers serve the right and the left arm.
+ */
+export type ArmPose = Readonly<{
+  wrist: Vector3;
+  /** How far beside the screen the elbow is. */
+  out: number;
+  /** The hand hangs down; `inward` and then `forward` turn it up, in radians. */
+  inward: number; forward: number;
+  open: number; flat: number;
+}>;
+export type Eyes = Readonly<{ happy: number; gaze: number; y: number }>;
+export type Pose = Readonly<{ pitch: number; yaw: number; swing: number; arms: Readonly<Record<Side, ArmPose>>; eyes: Eyes }>;
+
+const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
+export const clamp = (v: number) => Math.max(0, Math.min(1, v));
+/** Starts and stops softly. */
+export const ease = (v: number) => { const x = clamp(v); return x * x * x * (x * (x * 6 - 15) + 10); };
+const mix = (a: number, b: number, s: number) => a + (b - a) * s;
+const pulse = (t: number, from: number, to: number) => t <= from || t >= to ? 0 : Math.sin(Math.PI * (t - from) / (to - from)) ** 2;
+
+const REST: ArmPose = { wrist: V(2.976, 0, 0), out: 2.8, inward: 0, forward: 0, open: .3, flat: 0 };
+const CALM: Eyes = { happy: 0, gaze: 0, y: 0 };
+/** The eyes go where the head goes. */
+const withEyes = (pitch: number, yaw: number): Eyes => ({ happy: 0, gaze: yaw * 150, y: pitch * 120 });
+export const rest: Pose = { pitch: 0, yaw: 0, swing: 0, arms: { right: REST, left: REST }, eyes: CALM };
+const both = (of: (side: Side) => ArmPose): Pose['arms'] => ({ right: of('right'), left: of('left') });
+
+/** From one pose of an arm to another: the wrist on a curve through `via`, and the rest along with it. */
+function between(from: ArmPose, to: ArmPose, via: readonly Vector3[]): (s: number) => ArmPose {
+  const curve = new CatmullRomCurve3([from.wrist, ...via, to.wrist], false, 'centripetal');
+  return s => ({ wrist: curve.getPointAt(clamp(s)), out: mix(from.out, to.out, s), inward: mix(from.inward, to.inward, s), forward: mix(from.forward, to.forward, s), open: mix(from.open, to.open, s), flat: mix(from.flat, to.flat, s) });
+}
+
+export const NOD = 1.1, GLANCE = 1.5;
+export function nod(t: number, depth = .06): Pose {
+  const pitch = depth * pulse(t, 0, NOD);
+  return { ...rest, pitch, eyes: withEyes(pitch, 0) };
+}
+/** Looks at someone: 1 is toward +x. The eyes go first. */
+export function glance(t: number, toward: 1 | -1): Pose {
+  const over = (from: number) => ease((t - from) / .4) * (1 - ease((t - GLANCE + .4 + from) / .4));
+  return { ...rest, yaw: toward * .12 * over(.1), eyes: { ...CALM, gaze: toward * 26 * clamp(over(0) + over(.1)) } };
+}
+
+const FOLD = 1.1, LATER = .36, APART = .46, TOUCH = .172;
+export const crossLength = (hold: number) => 2 * (FOLD + LATER) + hold;
+export const RAISE = 1.1, CLAP = .44;
+export const clapLength = (times: number) => 2 * RAISE + times * CLAP;
+/**
+ * What the hands do before the screen depends on the room there: how large they are, where the wrists of the crossed arms
+ * lie (height and depth), how far the eyes look up over them, and how the hands get to where they clap.
+ */
+export type Room = Readonly<{ hand: number; right: readonly [y: number, z: number]; left: readonly [y: number, z: number]; up: number; clap: Readonly<{ y: number; out: number; via: readonly [Vector3, Vector3] }> }>;
+/** The gestures of both arms, for a robot that has so much room. */
+export function gestures({ hand, right, left, up: over, clap: { y: high, out, via } }: Room) {
+  /** The arms cross in front of the lower edge of the screen, and the eyes stay free. The right one lies on top. */
+  const crossed: Record<Side, ArmPose> = {
+    right: { wrist: V(-.22, ...right), out: 2.5, inward: 1.85, forward: 0, open: 0, flat: 1 },
+    left: { wrist: V(-.22, ...left), out: 2.5, inward: 1.85, forward: 0, open: 0, flat: 1 },
+  };
+  const crossing = { right: between(REST, crossed.right, [V(3, -.4, 1.3), V(2.1, right[0] + .62, 2.25)]), left: between(REST, crossed.left, [V(3, -.7, 1.3), V(2.2, left[0] + .2, 2.1)]) };
+  function cross(t: number, hold = 1.8): Pose {
+    const end = crossLength(hold), s = (side: Side) => {
+      const wait = side === 'right' ? LATER : 0;
+      return ease((t - wait) / FOLD) * (1 - ease((t - end + FOLD + wait) / FOLD));
+    };
+    const way = ease(t / FOLD) * (1 - ease((t - end + FOLD) / FOLD)), pitch = .035 * way;
+    return { ...rest, pitch, arms: both(side => crossing[side](s(side))), eyes: { ...withEyes(pitch, 0), y: pitch * 120 - over * way } };
+  }
+  /** The hands stand up in front of the screen, below the eyes, and meet in the middle. */
+  const clapPose = (x: number): ArmPose => ({ wrist: V(x, high, 1.62), out, inward: 0, forward: 2.85, open: 0, flat: 1 });
+  const raising = between(REST, clapPose(TOUCH + APART), via);
+  function clap(t: number, times = 8): Pose {
+    const end = clapLength(times), up = ease(t / RAISE) * (1 - ease((t - end + RAISE) / RAISE)), beat = (t - RAISE) / CLAP;
+    const closed = beat > 0 && beat < times ? (1 - Math.cos(2 * Math.PI * beat)) / 2 : 0;
+    // Smaller hands come closer before they meet, but not so close that the arms touch.
+    const arm = up < 1 ? raising(up) : clapPose(TOUCH + APART - (TOUCH - Math.max(.105, TOUCH * hand) + APART) * closed), pitch = -.03 * up + .018 * closed;
+    return { ...rest, pitch, arms: both(() => arm), eyes: { happy: clamp(up * 1.3), gaze: 0, y: -4 * up } };
+  }
+  return { cross, clap };
+}
+/** The gestures with hands of full size, and nothing in their way. */
+export const { cross, clap } = gestures({ hand: 1, right: [-1.62, 1.98], left: [-2.1, 1.88], up: 0, clap: { y: -2.02, out: 2.62, via: [V(3, -.4, 1.2), V(2.1, -1.5, 2)] } });
+
+/** Where the tiles of a turn lie, with +x toward the arm that takes them. */
+export type Places = Readonly<{ wall: Vector3; drawn: Vector3; chosen: Vector3; river: Vector3 }>;
+/** What becomes of the tiles: the one in the hand, and those that have been put down. */
+export type Turn = Readonly<{ pose: Pose; held: 'drawn' | 'thrown' | null; drawn: boolean; thrown: boolean; says: string }>;
+/** The parts of a turn, in shares of the whole. */
+const STEPS = [
+  ['nods', 2, '手番の始まり'], ['reach', 5, '山へ手を伸ばす'], ['take', 1, '牌をつまむ'], ['bring', 5, '手元へ運ぶ'], ['leave', 1, '牌を離す'],
+  ['think', 5, '左右を見て、牌を選ぶ'], ['pinch', 1, '選んだ牌をつまむ'], ['throw', 5, '捨てる場所へ運ぶ'], ['drop', 1, '牌を離す'], ['back', 5, '手を戻す'], ['ends', 2, '手番の終わり'],
+] as const;
+const WHOLE = STEPS.reduce((sum, [, n]) => sum + n, 0);
+/** Up, over and down, so that a tile does not touch the ones beside it. */
+function carry(from: Vector3, to: Vector3, s: number, height: number): Vector3 {
+  const over = ease((s - .12) / .76), rise = ease(Math.min(s, 1 - s) / .42);
+  return V(mix(from.x, to.x, over), mix(from.y, to.y, over) + height * rise, mix(from.z, to.z, over));
+}
+/** A turn that takes `length` seconds, done with one arm. */
+export function turn(t: number, length: number, side: Side, places: Places): Turn {
+  let left = clamp(t / length) * WHOLE, step = 0;
+  while (step < STEPS.length - 1 && left >= STEPS[step]![1]) left -= STEPS[step++]![1];
+  const [name, share, says] = STEPS[step]!, s = left / share, grip = (at: Vector3) => at.clone().add(V(0, HOLD, 0));
+  const wall = grip(places.wall), drawn = grip(places.drawn), chosen = grip(places.chosen), river = grip(places.river);
+  const arm = (wrist: Vector3, open: number): ArmPose => ({ ...REST, wrist, open });
+  const reach = between(REST, arm(wall, 1), [V(3, .55, 1.5), wall.clone().add(V(.5, .8, -.2))]), back = between(arm(river, 1), REST, [river.clone().add(V(.5, .8, -.2)), V(3, .55, 1.5)]);
+  const moves: Record<typeof name, () => ArmPose> = {
+    nods: () => REST, reach: () => reach(ease(s)), take: () => arm(wall, 1 - ease(s)), bring: () => arm(carry(wall, drawn, s, .75), 0), leave: () => arm(drawn, ease(s)),
+    think: () => arm(carry(drawn, chosen, ease(s), .7), 1), pinch: () => arm(chosen, 1 - ease(s)), throw: () => arm(carry(chosen, river, s, .75), 0), drop: () => arm(river, ease(s)), back: () => back(ease(s)), ends: () => REST,
+  };
+  const at = (find: typeof name) => STEPS.findIndex(([n]) => n === find);
+  const lean = step < at('reach') ? 0 : step === at('reach') ? ease(s) : step < at('back') ? 1 : step === at('back') ? 1 - ease(s) : 0;
+  const look = name === 'think' ? pulse(s, .5, 1) - pulse(s, 0, .5) : 0, pitch = .05 * (name === 'nods' ? pulse(s, 0, 1) : 0) + .026 * (name === 'ends' ? pulse(s, 0, 1) : 0);
+  // The edge on the side of the arm comes forward.
+  const yaw = (side === 'right' ? -1 : 1) * .07 * lean + .08 * look;
+  return {
+    pose: { pitch, yaw, swing: -.052 * lean, arms: both(one => one === side ? moves[name]() : REST), eyes: withEyes(pitch + .04 * lean, yaw) },
+    held: name === 'bring' ? 'drawn' : name === 'throw' ? 'thrown' : null, drawn: step >= at('leave'), thrown: step >= at('drop'), says,
+  };
+}
+
+/** From one pose of an arm to another that may move: up first, then over, and down at the end, with the fingers wide for what is to be taken. */
+export function over(from: ArmPose, to: ArmPose, s: number, takes: boolean): ArmPose {
+  const way = ease((s - .16) / .68), up = ease(Math.min(s, 1 - s) / .34), far = Math.min(1, from.wrist.distanceTo(to.wrist) / 2.5);
+  const all = (key: 'inward' | 'forward' | 'open' | 'flat') => mix(from[key], to[key], way);
+  // It goes around the edge of the screen: forward before it goes in, and in the other order on its way back.
+  const wrist = from.wrist.clone().lerp(to.wrist, way), beside = clamp(1 - wrist.z / 2);
+  wrist.x = mix(from.wrist.x, to.wrist.x, ease((s - (takes ? .28 : .14)) / .58));
+  wrist.add(V(.7 * beside * far, .5 + .2 * far, .5 * far).multiplyScalar(up));
+  // The elbow comes in only when the hand is well before the screen, and goes out first.
+  const out = mix(from.out, to.out, takes ? ease((s - .4) / .6) : ease(s / .6));
+  return { wrist, out, inward: all('inward'), forward: all('forward'), open: all('open') + (takes ? 1.1 * ease(Math.min(s / .4, (1 - s) / .12)) : 0), flat: all('flat') };
+}
+/** Joy over a hand that was won. */
+export const GLAD = 1.7;
+export function glad(t: number): Pose {
+  const pitch = .05 * (pulse(t, .1, .85) + pulse(t, .85, 1.6));
+  return { ...rest, pitch, eyes: { ...withEyes(pitch, 0), happy: ease(t / .25) * (1 - ease((t - GLAD + .25) / .25)) } };
+}
+
+/** What the robots do while the learner thinks: nothing at first, and then one of them something small, less and less often. */
+export const waiting = (crossing: typeof cross) => {
+  const all = [
+    { length: NOD, says: '頷く', at: () => (t: number) => nod(t) },
+    { length: crossLength(1.8), says: '腕を組む', at: () => (t: number) => crossing(t) },
+    { length: GLANCE, says: '相手を見る', at: (n: number) => (t: number) => glance(t, n % 2 ? 1 : -1) },
+  ];
+  let from = 5;
+  return Array.from({ length: 14 }, (_, n) => {
+    const { length, says, at } = all[n % all.length]!, one = { from, length, says, seat: ([2, 1, 3] as const)[(n + Math.floor(n / 3)) % 3]!, at: at(n) };
+    from += length + 2.5 + n * .7;
+    return one;
+  });
+};
+export const WAITING = waiting(cross);
+export const armsOf = (pose: Pose) => SIDES.map(side => [side, pose.arms[side]] as const);

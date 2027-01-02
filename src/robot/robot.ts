@@ -1,0 +1,84 @@
+import { Bone, Color, DataTexture, Euler, Group, Matrix4, MeshStandardMaterial, NearestFilter, Quaternion, Skeleton, SkinnedMesh, Sphere, SRGBColorSpace, Vector3, type BufferGeometry } from 'three';
+import { bend, finger, PALM } from './arm';
+import { rest, type ArmPose, type Pose } from './motion';
+import type { Screen } from './screen';
+import { ANCHOR, BACK, BONES, FINGERS, HAND, joined, OUTSIDE, PAINTS, partsOf, SIDES, SUPPORT, type Side } from './shape';
+
+const UP = new Vector3(0, 1, 0), LOWER = new Vector3(0, -.08, -.04), X = new Vector3(1, 0, 0), Z = new Vector3(0, 0, 1);
+
+/** The bones of one robot. Each robot has its own, so that no pose can reach another seat. */
+export class Rig {
+  readonly root = new Group();
+  readonly bones: Readonly<Record<string, Bone>>;
+  /** Whether each hand is where the pose wants it. */
+  readonly reached: Record<Side, boolean> = { right: true, left: true };
+  /** `hand` is how large the hands are on the arms. */
+  constructor(readonly hand = 1) {
+    this.bones = Object.fromEntries(BONES.map(name => [name, Object.assign(new Bone(), { name })]));
+    for (const side of SIDES) for (const name of HAND) this.bones[`${side}.${name}`]!.scale.setScalar(hand);
+    for (const name of BONES) (name.includes('.') ? this.bones.body! : this.root).add(this.bones[name]!);
+    this.pose(rest);
+  }
+  pose(pose: Pose): void {
+    const support = this.bones.support!, body = this.bones.body!;
+    support.position.copy(ANCHOR);
+    support.quaternion.setFromAxisAngle(UP, pose.swing);
+    body.quaternion.setFromEuler(new Euler(pose.pitch, pose.yaw, 0, 'YXZ'));
+    // The back of the head stays on the end of the support.
+    body.position.copy(SUPPORT).applyQuaternion(support.quaternion).add(ANCHOR).sub(BACK.clone().applyQuaternion(body.quaternion));
+    for (const side of SIDES) this.arm(side, pose.arms[side]);
+  }
+  private arm(side: Side, pose: ArmPose) {
+    const sign = side === 'right' ? 1 : -1, body = this.bones.body!, back = body.quaternion.clone().invert(), on = (name: string) => this.bones[`${side}.${name}`]!;
+    const over = (v: Vector3) => new Vector3(v.x * sign, v.y, v.z);
+    const { elbow, wrist, reached } = bend(over(over(pose.wrist).sub(body.position).applyQuaternion(back)), pose.out);
+    this.reached[side] = reached;
+    const nodes = [OUTSIDE, elbow, wrist].map(over);
+    const lay = (bone: Bone, a: Vector3, b: Vector3) => { bone.position.copy(a).add(b).multiplyScalar(.5); bone.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); };
+    lay(on('upper'), nodes[0]!, nodes[1]!); lay(on('fore'), nodes[1]!, nodes[2]!);
+    lay(on('wire1'), nodes[0]!.clone().add(LOWER), nodes[1]!.clone().add(LOWER)); lay(on('wire2'), nodes[1]!.clone().add(LOWER), nodes[2]!.clone().add(LOWER));
+    on('elbow').position.copy(nodes[1]!); on('wrist').position.copy(nodes[2]!);
+    // The hand keeps its direction toward the table, however the head turns.
+    const turned = back.multiply(new Quaternion().setFromAxisAngle(Z, -sign * pose.inward)).multiply(new Quaternion().setFromAxisAngle(X, -pose.forward));
+    const hand = on('hand'), into = (v: Vector3) => v.multiplyScalar(this.hand).applyQuaternion(turned).add(hand.position);
+    hand.quaternion.copy(turned);
+    hand.position.copy(new Vector3(0, -PALM * this.hand, 0).applyQuaternion(turned).add(nodes[2]!));
+    FINGERS.forEach((f, i) => {
+      const { root, knuckle, tip } = finger(f, pose), [a, b, c] = [root, knuckle, tip].map(into);
+      lay(on(`upper${i}`), a!, b!); lay(on(`lower${i}`), b!, c!);
+      on(`joint${i}`).position.copy(b!); on(`pad${i}`).position.copy(c!);
+    });
+  }
+}
+
+/** What all robots share: one shape and one material, so that a robot is drawn in one go. */
+export class RobotLook {
+  readonly geometry: BufferGeometry;
+  readonly material: MeshStandardMaterial;
+  constructor() {
+    const parts = partsOf(), paints = Object.values(PAINTS);
+    this.geometry = joined(parts);
+    parts.forEach(p => p.geometry.dispose());
+    const strip = (texels: number[][]) => { const t = new DataTexture(new Uint8Array(texels.flat()), paints.length, 1); t.minFilter = t.magFilter = NearestFilter; t.needsUpdate = true; return t; };
+    const map = strip(paints.map(([color]) => [color >> 16, color >> 8 & 255, color & 255, 255])), rough = strip(paints.map(([, metal, r]) => [0, Math.round(r * 255), Math.round(metal * 255), 255]));
+    map.colorSpace = SRGBColorSpace;
+    this.material = new MeshStandardMaterial({ color: new Color(0xffffff), map, roughnessMap: rough, metalnessMap: rough, roughness: 1, metalness: 1 });
+  }
+  dispose() { this.geometry.dispose(); this.material.map?.dispose(); this.material.roughnessMap?.dispose(); this.material.dispose(); }
+}
+export class Robot {
+  readonly group = new Group();
+  readonly rig: Rig;
+  private skin: SkinnedMesh;
+  constructor(look: RobotLook, readonly screen: Screen, hand = 1) {
+    this.rig = new Rig(hand);
+    this.skin = new SkinnedMesh(look.geometry, look.material);
+    // The parts are kept in the space of their bones already.
+    this.skin.bind(new Skeleton(BONES.map(b => this.rig.bones[b]!), BONES.map(() => new Matrix4())), new Matrix4());
+    this.skin.boundingSphere = new Sphere(new Vector3(0, 0, .5), 6);
+    this.skin.castShadow = true;
+    this.rig.bones.body!.add(screen.group);
+    this.group.add(this.rig.root, this.skin);
+  }
+  dispose() { this.skin.skeleton.dispose(); this.screen.dispose(); }
+}

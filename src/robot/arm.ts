@@ -1,0 +1,42 @@
+import { Vector3 } from 'three';
+import { FINGER, fingerRoot, FINGERS, LINK, OUTSIDE, PAD } from './shape';
+
+/**
+ * Where the elbow goes when the wrist is at a place, seen from the head, for the right arm; the left arm is its mirror image.
+ * The elbow stays in the upright plane `out` beside the screen, and takes the higher of its two places.
+ * Both links keep their length. A wrist that is out of reach is moved to the nearest place that is not.
+ */
+export function bend(wrist: Vector3, out: number): { elbow: Vector3; wrist: Vector3; reached: boolean } {
+  const aside = Math.max(-LINK + .01, Math.min(LINK - .01, wrist.x - out)), to = new Vector3(out + aside, wrist.y, wrist.z);
+  const r1 = Math.sqrt(LINK ** 2 - (out - OUTSIDE.x) ** 2), r2 = Math.sqrt(LINK ** 2 - aside ** 2);
+  const dy = to.y - OUTSIDE.y, dz = to.z - OUTSIDE.z, far = Math.hypot(dy, dz) || 1e-6, d = Math.max(Math.abs(r1 - r2) + 1e-6, Math.min(r1 + r2 - 1e-6, far));
+  const y = dy / far, z = dz / far, along = (r1 * r1 - r2 * r2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, r1 * r1 - along * along)) * (z < 0 ? -1 : 1);
+  to.y = OUTSIDE.y + y * d;
+  to.z = OUTSIDE.z + z * d;
+  return { elbow: new Vector3(out, OUTSIDE.y + along * y + h * z, OUTSIDE.z + along * z - h * y), wrist: to, reached: d === far && aside === wrist.x - out };
+}
+/** How the fingers stand: 0 holds a tile, 1 is wide open. `flat` stretches them, for a hand that holds nothing. */
+export type Grip = Readonly<{ open: number; flat: number }>;
+/** From the wrist to the middle of a tile that is held, and from the wrist to the hand. */
+export const HOLD = .73, PALM = .20;
+/** An arm is never stretched all the way, as the elbow would snap straight. */
+const FULL = .96;
+/** The nearest place to `wrist` that the arm reaches with ease. */
+export function within(wrist: Vector3, out: number): Vector3 {
+  const aside = Math.max(-LINK * .9, Math.min(LINK * .9, wrist.x - out)), r1 = Math.sqrt(LINK ** 2 - (out - OUTSIDE.x) ** 2), r2 = Math.sqrt(LINK ** 2 - aside ** 2);
+  const dy = wrist.y - OUTSIDE.y, dz = wrist.z - OUTSIDE.z, far = Math.hypot(dy, dz) || 1e-6, k = Math.max(Math.abs(r1 - r2) + .1, Math.min((r1 + r2) * FULL, far)) / far;
+  return new Vector3(out + aside, OUTSIDE.y + dy * k, OUTSIDE.z + dz * k);
+}
+const TIP = { held: .305, wide: .09, down: -.50, flat: { down: -.655, aside: .16 } } as const;
+/** How far the fingers open for something that is so deep, from its middle to its side. */
+export const gripFor = (deep: number) => (deep + PAD + .005 - TIP.held) / TIP.wide;
+/** The knuckle and the tip of a finger, seen from the hand. */
+export function finger(f: typeof FINGERS[number], { open, flat }: Grip): { root: Vector3; knuckle: Vector3; tip: Vector3 } {
+  const root = fingerRoot(f), aside = TIP.held + open * TIP.wide;
+  const tip = new Vector3(f.x, TIP.down + (TIP.flat.down - TIP.down) * flat, f.side * (aside + (TIP.flat.aside - aside) * flat));
+  const axis = tip.clone().sub(root), d = axis.length(), { upper: u, lower: v } = FINGER;
+  axis.divideScalar(d);
+  const along = (u * u - v * v + d * d) / (2 * d);
+  const knuckle = root.clone().addScaledVector(axis, along).addScaledVector(new Vector3(0, f.side * axis.z, -f.side * axis.y), Math.sqrt(Math.max(0, u * u - along * along)));
+  return { root, knuckle, tip };
+}

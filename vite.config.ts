@@ -5,5 +5,6 @@ export default defineConfig({
   // Project Pages serves the build under /mahjong-learning/.
   base: './',
   plugins: [offline()],
-  test: { include: ['tests/**/*.test.ts'] },
+  // Some tests play whole hands, which takes the computers of GitHub longer than the usual 5 seconds.
+  test: { include: ['tests/**/*.test.ts'], testTimeout: 20_000 },
 });

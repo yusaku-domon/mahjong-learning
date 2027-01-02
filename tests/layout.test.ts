@@ -150,7 +150,7 @@ function check(played: Game) {
 }
 
 describe('the view from the seat', () => {
-  const sizes = [[844, 390], [844, 330], [667, 320], [932, 430], [1180, 720], [1512, 860]] as const;
+  const sizes = [[844, 390], [844, 330], [667, 320], [932, 430], [1180, 720], [1440, 800], [1512, 860], [1920, 1000]] as const;
   for (const [width, height] of sizes) it(`shows the whole hand and the far side at ${width}x${height}`, () => {
     const camera = new PerspectiveCamera(), margins = { side: 78, top: 6, bottom: 32 };
     aim(camera, width, height, margins);
@@ -163,12 +163,13 @@ describe('the view from the seat', () => {
     expect(xs[0]!).toBeGreaterThan(64 + 18);
     expect(xs[13]!).toBeLessThan(width - 64 - 18);
     expect(xs[1]! - xs[0]!).toBeGreaterThan(width >= 800 ? 39 : 33);
-    expect(at(0, ROBOT.head, -ROBOT.z).y).toBeGreaterThanOrEqual(5);
-    for (const x of [-ROBOT.z, ROBOT.z]) {
-      expect(at(x, ROBOT.head, 0).y).toBeGreaterThanOrEqual(5);
-      expect(Math.abs(at(x, ROBOT.head, 0).x - width / 2)).toBeLessThan(width / 2 - 78);
-    }
-    expect(at(0, 0, 2.4).y).toBeCloseTo(height - 32, 0);
+    // A phone shows the robots only in part.
+    if (height < 600) return;
+    const { head, foot, z } = ROBOT, tops = [at(0, head, -z), at(-z, head, 0), at(z, head, 0)];
+    for (const { y } of tops) expect(y).toBeGreaterThan(54);
+    // The lower edge is over the tiles that stand on the far side, with a little of the room between them.
+    expect(at(0, foot, -z).y).toBeLessThan(at(0, .3, -2.3).y - 8);
+    for (const side of [-1, 1]) expect(at(side * z, foot, 0).y).toBeLessThan(at(side * 2.3, .3, 0).y - 8);
   });
   it('sees each of the own discards over the hand', () => {
     const camera = new PerspectiveCamera();

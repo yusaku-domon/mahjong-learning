@@ -1,0 +1,257 @@
+import { Box3, Matrix4, Object3D, Quaternion, Vector3 } from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { botCall, botThrow } from '../src/core/bot';
+import { call, claim, discard, draw, newGame, nextSlot, pass, type Game, type Seat } from '../src/core/game';
+import { carry, LIFT, NEXT, PAUSE, pose, REACH, type Pose } from '../src/scene/flight';
+import { atSeat, handPose, meldPoses, opening, RIM, riverPose, SMALL, TILE, wallPose } from '../src/scene/layout';
+import { SeatRobots } from '../src/scene/robots';
+import { ROBOT } from '../src/scene/view';
+import { WAITING } from '../src/robot/motion';
+import { SIDES } from '../src/robot/shape';
+import { gap, gapToBox, HEAD, rodsOf, type Rod } from './rods';
+
+// The face is painted on a canvas, which only a browser has.
+vi.mock('../src/robot/screen', async () => {
+  const { Group } = await import('three');
+  return { blinkAt: () => 1, Screen: class { group = new Group(); shown: unknown[] = []; show(...all: unknown[]) { this.shown = all; } dispose() {} } };
+});
+const FRAME = 1000 / 60, SEATS = [0, 1, 2, 3] as const, SIDE_BY_SIDE = [[0, 1], [0, 2], [1, 2]] as const;
+const rig = (robots: SeatRobots, seat: number) => robots.players[seat - 1]!.robot.rig;
+function rods(robots: SeatRobots, seat: number): Rod[][] {
+  robots.players[seat - 1]!.robot.group.updateMatrixWorld(true);
+  return SIDES.map(side => rodsOf(rig(robots, seat), side).map(([a, b, r]): Rod => [a, b, r * ROBOT.scale]));
+}
+const solid = (p: Pose) => {
+  const into = new Matrix4().compose(p.position, p.rotation, new Vector3(1, 1, 1)).invert(), half = TILE.map(n => n / 2 * p.scale.x) as [number, number, number];
+  return { at: p.position, into, box: new Box3(new Vector3(...half).negate(), new Vector3(...half)) };
+};
+/** All tiles that lie on the table, by name. */
+function tilesOf(game: Game): Map<string, Pose> {
+  const all = new Map<string, Pose>();
+  for (let slot = game.wallOffset; slot < 136; slot++) all.set('wall-' + slot, pose(wallPose(slot, opening(game)), SMALL));
+  for (const seat of SEATS) {
+    for (const t of game.players[seat]!.hand) all.set('tile-' + t.id, pose(handPose(game, seat, t.id), seat === 0 ? 1 : SMALL));
+    for (const { id, place, size } of meldPoses(game, seat)) all.set('tile-' + id, pose(place, size));
+    game.players[seat]!.river.forEach((t, i) => all.set('tile-' + t.id, pose(riverPose(seat, i, t.id, game.players[seat]!.riichi?.at), SMALL)));
+  }
+  return all;
+}
+type Step = { seat: Seat; kind: 'draw' | 'throw' | 'set'; from: Pose; to: Pose; others: Map<string, Pose> };
+/** Every tile that is carried in a hand of the game, one after the other. */
+function* steps(seed: number): Generator<Step> {
+  for (let game = draw(newGame(seed)); game.phase !== 'finished';) {
+    const before = game, was = tilesOf(before), step = (kind: Step['kind'], seat: Seat, id: number, from: Pose): Step => {
+      const others = tilesOf(game), key = 'tile-' + id, to = others.get(key)!;
+      others.delete(key);
+      return { seat, kind, from, to, others };
+    };
+    if (before.phase === 'draw') {
+      game = draw(before);
+      if (game.phase === 'discard') yield step('draw', game.turn, game.drawnId!, was.get('wall-' + nextSlot(before))!);
+    } else if (before.phase === 'discard') {
+      const { id, riichi } = botThrow(before);
+      game = discard(before, id, riichi);
+      yield step('throw', before.turn, id, was.get('tile-' + id)!);
+    } else {
+      const asked = claim(before)!, option = asked.ron ? null : botCall(before, asked);
+      game = option ? call(before, option) : pass(before);
+      if (option) { const id = game.players[asked.seat]!.melds.at(-1)!.taken!.id; yield step('set', asked.seat, id, was.get('tile-' + id)!); }
+    }
+  }
+}
+const MOVES = { draw: { duration: 300, after: 90 }, throw: { duration: 260, after: PAUSE }, set: { duration: 380, after: 410 } } as const;
+/** Plays a hand of the game at the speed of the game, and shows each picture. */
+function play(seed: number, each: (robots: SeatRobots, step: Step, tile: Object3D, u: number, now: number) => void, every = 1, pace = 1, rest = 1, frame = FRAME) {
+  const robots = new SeatRobots();
+  robots.pace = pace;
+  let now = 1000;
+  for (const step of steps(seed)) {
+    const duration = MOVES[step.kind].duration * (step.seat ? pace : 1), after = MOVES[step.kind].after * rest, tile = new Object3D(), began = now;
+    carry(tile, step.from, step.to, LIFT, 0, true);
+    const wait = step.seat ? REACH * pace : 0, goal = { position: step.to.position, quaternion: step.to.rotation, scale: step.to.scale };
+    if (step.seat) robots.take(step.seat, [tile], [goal], now, wait);
+    for (let n = 0, landed = false; now < began + wait + duration + after; now += frame) {
+      const u = Math.max(0, Math.min(1, (now - began - wait) / duration));
+      carry(tile, step.from, step.to, LIFT, u, true);
+      if (u === 1 && !landed) { landed = true; robots.release(tile, now); }
+      robots.update(now);
+      if (n++ % every === 0) each(robots, step, tile, u, now);
+    }
+  }
+}
+
+/** The lowest gap of each kind, and where it is. */
+class Lowest {
+  readonly all: Record<string, [number, string]> = {};
+  note(key: string, gap: number, where: string) { if (gap < (this.all[key]?.[0] ?? 9)) this.all[key] = [gap, where]; }
+}
+function measure(low: Lowest, robots: SeatRobots, others: ReadonlyMap<string, Pose>, where: string) {
+  const arms = [1, 2, 3].map(seat => rods(robots, seat)), tiles = [...others].map(([name, p]) => ({ name, ...solid(p) }));
+  arms.forEach(([right, left], i) => {
+    const into = robots.players[i]!.robot.rig.bones.body!.matrixWorld.clone().invert();
+    // The upper link begins right beside the head.
+    for (const arm of [right!, left!]) for (const [a, b, r] of arm.slice(1)) for (const box of HEAD) low.note('head', gapToBox([a, b, r / ROBOT.scale], box, into), `${i + 1} ${where}`);
+    for (const a of right!) for (const b of left!) low.note('own arms', gap(a, b), `${i + 1} ${where}`);
+    for (const rod of [...right!, ...left!]) {
+      const lowest = Math.min(rod[0].y, rod[1].y) - rod[2];
+      // Only what is over the table can touch it: the shoulders are behind it, and lower.
+      if (lowest < .5) for (let n = 0; n <= 20; n++) { const { x, y, z } = rod[0].clone().lerp(rod[1], n / 20); if (Math.max(Math.abs(x), Math.abs(z)) < RIM.outer + rod[2]) low.note('table', y - rod[2] - RIM.top, `${i + 1} ${where}`); }
+      if (lowest < .5) for (const t of tiles) if (Math.min(t.at.distanceTo(rod[0]), t.at.distanceTo(rod[1])) < .5) low.note('tiles', gapToBox(rod, t.box, t.into), `${i + 1} ${t.name} ${where}`);
+    }
+  });
+  for (const [i, j] of SIDE_BY_SIDE) for (const a of arms[i]!.flat()) for (const b of arms[j]!.flat()) if (a[0].distanceTo(b[0]) < 3.2) low.note('neighbors', gap(a, b), `${i + 1} and ${j + 1} ${where}`);
+}
+describe('the hands of the robots in the game', () => {
+  // The edges of the tiles are round, and the tips of the fingers are soft.
+  it.each([[2027, 1, 1], [5, 1.4, 1], [8, 2, 2], [11, 4, 4]])('touch nothing but the tile they carry (seed %i, pace %f)', (seed, pace, rest) => {
+    const low = new Lowest();
+    play(seed, (robots, { kind, seat, others }, _, u, now) => measure(low, robots, others, `${kind} ${seat} at ${u.toFixed(2)}, ${Math.round(now)}`), Math.ceil(4 * pace), pace, rest);
+    expect(low.all.tiles![0], low.all.tiles![1]).toBeGreaterThan(-.012);
+    for (const key of ['own arms', 'table', 'neighbors', 'head']) expect(low.all[key]![0], `${key} ${low.all[key]![1]}`).toBeGreaterThan(.005);
+  }, 20_000);
+  it('hold the tile by both sides wherever they get to, and always where it leaves or joins a hand', () => {
+    let farthest = 0;
+    const kinds = new Set<string>();
+    play(11, (robots, { seat, kind, to, from }, tile, u, now) => {
+      if (!seat || u === 0 || u === 1) return;
+      robots.players[seat - 1]!.robot.group.updateMatrixWorld(true);
+      const into = new Matrix4().compose(tile.position, tile.quaternion, new Vector3(1, 1, 1)).invert(), where = `${kind} ${seat} at ${u.toFixed(2)}, ${Math.round(now)}`;
+      const gaps = SIDES.map(side => {
+        const pads = [0, 1, 2].map(i => rig(robots, seat).bones[`${side}.pad${i}`]!.getWorldPosition(new Vector3()).applyMatrix4(into));
+        const half = TILE.map(n => n / 2 * tile.scale.x) as [number, number, number], box = new Box3(new Vector3(...half).negate(), new Vector3(...half));
+        return Math.max(...pads.map(p => box.distanceToPoint(p)));
+      });
+      const near = Math.min(...gaps) < .18;
+      if (near) kinds.add(kind);
+      else if (kind === 'throw') farthest = Math.max(farthest, tile.position.distanceTo(to.position));
+      // It is held where the hand of the player is, and a discard is not thrown from there.
+      if (kind === 'draw' && tile.position.distanceTo(to.position) < .25 || kind === 'throw' && tile.position.distanceTo(from.position) < .25) expect(near, `${where}: ${gaps}`).toBe(true);
+    });
+    expect([...kinds].sort()).toEqual(['draw', 'set', 'throw']);
+    // A discard leaves the hand only when it is most of the way there, and is tossed the rest.
+    expect(farthest).toBeLessThan(1);
+  });
+  it('never jump', () => {
+    const before = new Map<string, Vector3>();
+    let most = 0;
+    play(12, (robots, { kind, seat }, _, u, now) => robots.players.forEach((p, i) => {
+      p.robot.group.updateMatrixWorld(true);
+      for (const name of SIDES.flatMap(side => [`${side}.hand`, `${side}.elbow`, `${side}.pad0`])) {
+        const at = p.robot.rig.bones[name]!.getWorldPosition(new Vector3()), was = before.get(i + name);
+        if (was) { const d = at.distanceTo(was); most = Math.max(most, d); expect(d, `${i + 1} ${name}, ${kind} ${seat} at ${u.toFixed(2)}, ${Math.round(now)}`).toBeLessThan(.1); }
+        before.set(i + name, at);
+      }
+    }), 1, 1, 1, FRAME / 16);
+    expect(most).toBeGreaterThan(.01);
+  }, 20_000);
+  it('carry a tile over the others, and not through them', () => {
+    for (const seed of [2027, 3, 4]) play(seed, (_, { seat, kind, others }, tile, u, now) => {
+      // The hand closes its gap while the tile leaves it.
+      if (!seat || u < (kind === 'throw' ? .2 : .04) || u > .96) return;
+      const half = TILE.map(n => n / 2 * tile.scale.x - .02) as [number, number, number], turned = new Matrix4().compose(tile.position, tile.quaternion, new Vector3(1, 1, 1));
+      const corners = Array.from({ length: 8 }, (_, i) => new Vector3(i & 1 ? half[0] : -half[0], i & 2 ? half[1] : -half[1], i & 4 ? half[2] : -half[2]).applyMatrix4(turned));
+      for (const [name, p] of others) if (p.position.distanceTo(tile.position) < .5) { const o = solid(p); for (const c of corners) expect(o.box.containsPoint(c.clone().applyMatrix4(o.into)), `${kind} ${seat} through ${name} at ${u.toFixed(2)}, ${Math.round(now)}`).toBe(false); }
+    });
+  });
+  it('go back sooner in a fast game', () => {
+    const rested = (pace: number) => {
+      const robots = new SeatRobots(), tile = new Object3D(), { from, to } = [...steps(5)].find(s => s.seat === 2)!;
+      robots.pace = pace;
+      carry(tile, from, to, LIFT, 1, true);
+      robots.take(2, [tile], [{ position: to.position, quaternion: to.rotation, scale: to.scale }], 1000, 100);
+      for (let now = 1000; now < 1200; now += FRAME) robots.update(now);
+      robots.release(tile, 1200);
+      let now = 1200;
+      while (now < 3000 && robots.players[1]!.busy(now)) now += 5;
+      return now - 1200;
+    };
+    expect(rested(.6)).toBeLessThan(rested(1) * .7);
+  });
+  it.each([4, 1, 2, 3, 5, 6, 7, 8])('deal without a clash (seed %i)', seed => {
+    const game = newGame(seed), robots = new SeatRobots(), low = new Lowest(), moves: { seat: Seat; began: number; tiles: { tile: Object3D; from: Pose; to: Pose }[]; landed: boolean; sent: boolean }[] = [];
+    for (let round = 0; round < 4; round++) for (const turn of SEATS) {
+      const size = round < 3 ? 4 : 1, first = round < 3 ? round * 16 + turn * 4 : 48 + turn, seat = ((game.round.dealer + turn) % 4) as Seat;
+      moves.push({ seat, began: 1000 + moves.length * NEXT + (round === 3 ? 200 : 0), landed: false, sent: false, tiles: Array.from({ length: size }, (_, i) => ({
+        tile: new Object3D(), from: pose(wallPose(first + i, opening(game)), SMALL), to: pose(handPose(game, seat, game.players[seat]!.hand[round * 4 + i]!.id), seat ? SMALL : 1),
+      })) });
+    }
+    for (let now = 1000, n = 0; now < 5500; now += FRAME) {
+      const lying = new Map<string, Pose>();
+      for (const [i, m] of moves.entries()) {
+        if (now >= m.began && !m.sent) { m.sent = true; m.tiles.forEach(t => carry(t.tile, t.from, t.to, LIFT, 0, true)); robots.take(m.seat, m.tiles.map(t => t.tile), m.tiles.map(({ to }) => ({ position: to.position, quaternion: to.rotation, scale: to.scale })), now, REACH); }
+        const u = Math.max(0, Math.min(1, (now - m.began - REACH) / 250));
+        m.tiles.forEach((t, j) => { carry(t.tile, t.from, t.to, LIFT, u, true); if (u === 0 || u === 1) lying.set(`${i}-${j}`, u ? t.to : t.from); });
+        if (u === 1 && !m.landed) { m.landed = true; robots.release(m.tiles.at(-1)!.tile, now); }
+        if (now >= m.began && u === 0) m.tiles.forEach((_, j) => lying.delete(`${i}-${j}`));
+      }
+      robots.update(now);
+      if (n++ % 2 === 0) measure(low, robots, lying, `${Math.round(now)}`);
+    }
+    expect(low.all.tiles![0], low.all.tiles![1]).toBeGreaterThan(-.012);
+    for (const key of ['own arms', 'table', 'neighbors', 'head']) expect(low.all[key]![0], `${key} ${low.all[key]![1]}`).toBeGreaterThan(.005);
+  });
+});
+describe('the gestures', () => {
+  const sets = [0, 40, 200].map(n => { const all = [...steps(8)]; return all[Math.min(n, all.length - 1)]!; });
+  const doing = (start: (robots: SeatRobots) => void, seconds: number, every: number) => {
+    const robots = new SeatRobots(), low = new Lowest();
+    start(robots);
+    for (let now = 1000, n = 0; now < 1000 + seconds * 1000; now += FRAME) if (robots.update(now).changed && n++ % every === 0) sets.forEach(({ others }, i) => measure(low, robots, others, `set ${i} at ${Math.round(now)}`));
+    for (const [key, gap] of [['tiles', .03], ['table', .03], ['own arms', .005], ['neighbors', .1], ['head', .02]] as const) expect(low.all[key]?.[0] ?? 9, `${key} ${low.all[key]?.[1]}`).toBeGreaterThan(gap);
+  };
+  it('pass the time over the tiles', () => doing(robots => robots.wait(true, 1000), 60, 4), 20_000);
+  it('clap over the tiles', () => doing(robots => robots.cheer(4, 1.25, 1000), 5, 1), 20_000);
+});
+describe('the robots by themselves', () => {
+  type Shown = [{ happy: number }, number, number | null];
+  const face = (robots: SeatRobots, i: number) => (robots.players[i]!.robot.screen as unknown as { shown: Shown }).shown;
+  /** Goes on for so many seconds, and tells for how many of them something new was to be seen. */
+  const run = (robots: SeatRobots, from: number, seconds: number, each: (now: number) => void = () => {}) => {
+    let busy = 0;
+    for (let now = from; now < from + seconds * 1000; now += FRAME) { const { more, changed } = robots.update(now); if (changed) busy += FRAME / 1000; if (changed && !more) expect(robots.update(now).changed).toBe(false); each(now); }
+    return busy;
+  };
+  it('need no picture while nothing happens', () => {
+    const robots = new SeatRobots();
+    expect(run(robots, 1000, 20)).toBe(0);
+    expect(robots.due).toBe(null);
+  });
+  it('do something now and then while the learner thinks, and come to rest in the end', () => {
+    const robots = new SeatRobots();
+    robots.wait(true, 1000);
+    expect(robots.due).toBe(6000);
+    expect(run(robots, 1000, 4.9)).toBe(0);
+    const minute = run(robots, 5900, 60);
+    expect(minute).toBeGreaterThan(5);
+    expect(minute).toBeLessThan(30);
+    run(robots, 65_900, 180);
+    expect(robots.due).toBe(null);
+    expect(run(robots, 245_900, 20)).toBe(0);
+  });
+  it('stop soon when the learner goes on', () => {
+    const robots = new SeatRobots();
+    robots.wait(true, 1000);
+    const { from } = WAITING.find(w => w.says === '腕を組む')!, folded = 1000 + (from + 2) * 1000;
+    run(robots, 1000, folded / 1000 - 1);
+    robots.wait(false, folded);
+    expect(run(robots, folded, 3)).toBeLessThan(1);
+    expect(robots.due).toBe(null);
+  });
+  it('clap for the learner with happy eyes and the words, also when they were waiting', () => {
+    const robots = new SeatRobots(), happy = [0, 0, 0], words = [0, 0, 0];
+    robots.wait(true, 1000);
+    run(robots, 1000, 6);
+    robots.cheer(4, 1.25, 7000);
+    robots.wait(false, 7000);
+    run(robots, 7000, 2.6, () => [0, 1, 2].forEach(i => { const [eyes, , said] = face(robots, i); happy[i] = Math.max(happy[i]!, eyes.happy); if (said !== null) words[i] = Math.max(words[i]!, said); }));
+    for (const i of [0, 1, 2]) { expect(happy[i]).toBeGreaterThan(.95); expect(words[i]).toBeGreaterThan(1); }
+    run(robots, 9600, 4);
+    for (const i of [0, 1, 2]) expect(face(robots, i)[0].happy + Number(face(robots, i)[2] !== null)).toBe(0);
+  });
+  it('lets only the winner be glad', () => {
+    const robots = new SeatRobots();
+    robots.glad(2, 1000);
+    run(robots, 1000, .8);
+    expect([0, 1, 2].map(i => face(robots, i)[0].happy > .9)).toEqual([false, true, false]);
+  });
+});
