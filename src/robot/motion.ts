@@ -71,8 +71,8 @@ export const clapLength = (times: number) => 2 * RAISE + times * CLAP;
 export type Room = Readonly<{ hand: number; clap: Readonly<{ y: number; out: number; via: readonly [Vector3, Vector3] }> }>;
 /** The applause, for a robot that has so much room. */
 export function gestures({ hand, clap: { y: high, out, via } }: Room) {
-  /** The hands stand up in front of the screen, below the eyes, and meet in the middle. */
-  const clapPose = (x: number): ArmPose => ({ wrist: V(x, high, 1.62), out, inward: 0, forward: 2.85, twist: 0, open: 0, flat: 1, cup: 0, slide: 0 });
+  /** The hands stand up in front of the screen and meet in the middle. The shoulders go all the way down and the elbows out, so that the arms pass below the eyes. */
+  const clapPose = (x: number): ArmPose => ({ wrist: V(x, high, 1.62), out, inward: 0, forward: 2.85, twist: 0, open: 0, flat: 1, cup: 0, slide: 1 });
   const raising = { right: between(REST.right, clapPose(TOUCH + APART), via), left: between(REST.left, clapPose(TOUCH + APART), via) };
   function clap(t: number, times = 8): Pose {
     const end = clapLength(times), up = ease(t / RAISE) * (1 - ease((t - end + RAISE) / RAISE)), beat = (t - RAISE) / CLAP;
@@ -84,7 +84,7 @@ export function gestures({ hand, clap: { y: high, out, via } }: Room) {
   return { clap };
 }
 /** The applause with hands of full size, and nothing in their way. */
-export const { clap } = gestures({ hand: 1, clap: { y: -2.02, out: 2.62, via: [V(3, -.4, 1.2), V(2.1, -1.5, 2)] } });
+export const { clap } = gestures({ hand: 1, clap: { y: -2.02, out: 2.68, via: [V(3, -.4, 1.2), V(2.1, -1.5, 2)] } });
 
 /** Where the tiles of a turn lie, with +x toward the arm that takes them. */
 export type Places = Readonly<{ wall: Vector3; drawn: Vector3; chosen: Vector3; river: Vector3 }>;
@@ -169,18 +169,19 @@ export function ponder(t: number, side: Side = 'right', aside = 0): Pose {
     eyes: { ...CALM, gaze: 24 * sign * thinks * wanders, y: -20 * thinks + 8 * knows, lid: .34 * thinks, aside: aside * sign, dots: thinks * (1 + ((t - .6) * 1.6 % 3 + 3) % 3) },
   };
 }
-/** Declares riichi: both shoulders go down, the hands come forward, and the head leans over the table. */
+/** Declares riichi: both shoulders go down, the hands come far forward to the lower corners of the screen, and the head leans over the table. */
 export const READY = 3.2;
 export function ready(t: number): Pose {
   const low = held(t, READY, .8, .8), leans = ease((t - .15) / .4) * (1 - ease((t - READY + .9) / .8)) + .35 * pulse(t, .35, .85);
-  const arm = (side: Side) => over(REST[side], { ...ARM, wrist: V(2.6, -1, 1.15), out: 2.6, forward: .55, inward: .2, open: 0, slide: 1 }, low, false);
+  // The hands go straight there, as the way around the edge of the screen comes too near to the neighbors.
+  const arm = (side: Side) => between(REST[side], { ...ARM, wrist: V(2, -1.5, 2), out: 2.68, forward: .55, inward: .2, open: 0, slide: 1 }, [V(2.6, -.9, 1.6)])(low);
   return { ...rest, pitch: .085 * leans, arms: both(side => ({ ...arm(side), slide: mix(REST[side].slide, 1, low) })), eyes: { ...CALM, y: 10 * leans, lid: .36 * low, slant: .5 * low } };
 }
-/** Has lost: the arms hang down, the head sinks and sways, and sighs once. */
+/** Has lost: the arms hang down as far as they can, the head sinks and sways, and sighs once. */
 export const LOST = 5;
 export function lost(t: number): Pose {
   const down = held(t, LOST, 1.1, 1.1), sighs = pulse(t, 1.9, 3.3), sways = Math.sin((t - .5) * 2.4) * down;
-  const arm = (side: Side) => over(REST[side], { ...ARM, wrist: V(2.9, -1.2, .35), open: .9 }, down, false);
+  const arm = (side: Side) => over(REST[side], { ...ARM, wrist: V(2.9, -1.9, .3), open: .9 }, down, false);
   return { ...rest, pitch: .1 * down + .03 * sighs, roll: .035 * down + .012 * sways, swing: .012 * sways, arms: both(side => ({ ...arm(side), slide: mix(REST[side].slide, 1, down) })), eyes: { ...CALM, y: 26 * down + 6 * sighs, lid: .42 * down + .1 * sighs, slant: -.55 * down } };
 }
 /** Is bored: lets the suction cup of a hand pop out and in, watches it, and likes it in the end. */
@@ -191,11 +192,12 @@ export function bored(t: number, side: Side = 'right'): Pose {
   const arm = over(REST[side], { ...ARM, wrist: V(2.75, -.75, 1.9), inward: .1, open: 1 }, up, false), likes = ease((t - 3.3) / .2) * (1 - ease((t - 4.5) / .4));
   return { ...rest, yaw: .05 * sign * up, roll: .05 * sign * up, pitch: .02 * up + .012 * pops, arms: both(one => one === side ? { ...arm, cup: pops } : REST[one]), eyes: { happy: likes, gaze: 34 * sign * up, y: 20 * up + 5 * pops, lid: .4 * up * (1 - likes) } };
 }
-/** Joy over a hand that was won. */
-export const GLAD = 1.7;
+/** Joy over a hand that was won: both hands go up beside the screen, and bounce along with the head. */
+export const GLAD = 3;
 export function glad(t: number): Pose {
-  const pitch = .05 * (pulse(t, .1, .85) + pulse(t, .85, 1.6));
-  return { ...rest, pitch, eyes: { ...withEyes(pitch, 0), happy: ease(t / .25) * (1 - ease((t - GLAD + .25) / .25)) } };
+  const up = held(t, GLAD, 1.1, 1.1), bounce = pulse(t, .7, 1.5) + pulse(t, 1.5, 2.3), pitch = .05 * bounce;
+  const arm = (side: Side) => between(REST[side], { ...ARM, wrist: V(2.95, .6, .6), forward: 2.6, open: 1 }, [V(2.95, .1, .9)])(up);
+  return { ...rest, pitch, arms: both(side => { const one = arm(side); return { ...one, wrist: one.wrist.setY(one.wrist.y + .16 * bounce) }; }), eyes: { ...withEyes(pitch, 0), happy: ease(t / .25) * (1 - ease((t - GLAD + .25) / .25)) } };
 }
 
 /** What the robots do while the learner thinks: nothing at first, and then one of them something small, less and less often. */

@@ -19,8 +19,8 @@ type Head = Record<keyof typeof ENOUGH, number>;
 const HALF = TILE.map(n => n / 2 / ROBOT.scale), BACK = 420;
 /** How high a wrist is that passes over the tiles on the table. */
 const high = (y: number) => (y - ROBOT.y) / ROBOT.scale;
-/** All three clap at once, so the hands rise close to the screen, away from the neighbors. */
-export const SEATED = gestures({ hand: ROBOT.hand, clap: { y: high(.75), out: 2.2, via: [new THREE.Vector3(2.85, .8, .3), new THREE.Vector3(1.1, high(1.6), 2)] } });
+/** All three clap at once, so the elbows stay close enough to the screen to keep away from the neighbors. */
+export const SEATED = gestures({ hand: ROBOT.hand, clap: { y: high(.6), out: 2.65, via: [new THREE.Vector3(2.95, -.3, 1.3), new THREE.Vector3(2, high(1.1), 2.2)] } });
 const same = (a: ArmPose, b: ArmPose) => a === b || a.wrist.distanceTo(b.wrist) < 1e-5 && (['out', 'inward', 'forward', 'twist', 'open', 'flat', 'cup', 'slide'] as const).every(key => Math.abs(a[key] - b[key]) < 1e-5);
 /** The height that the fingers keep over a place: a wall is two tiles high, also beside its last one. */
 function ledge({ x, z }: THREE.Vector3): number {

@@ -268,12 +268,15 @@ describe('the robots by themselves', () => {
       }
     });
     it('do not spin the hand when something else comes up', () => {
-      const { robots, stop } = until(2.7), was = new Quaternion(), is = new Quaternion();
-      let angle = 0;
-      hand(robots).getWorldQuaternion(was);
-      robots.glad(seat, stop);
-      run(robots, stop, .6, () => { hand(robots).getWorldQuaternion(is); angle += was.angleTo(is); was.copy(is); });
-      expect(angle).toBeLessThan(4);
+      // A glad one raises the hand again, which is no spin but takes some turning as well.
+      for (const [next, most] of [['lost', 4], ['glad', 5.5]] as const) {
+        const { robots, stop } = until(2.7), was = new Quaternion(), is = new Quaternion();
+        let angle = 0;
+        hand(robots).getWorldQuaternion(was);
+        robots[next](seat, stop);
+        run(robots, stop, .6, () => { hand(robots).getWorldQuaternion(is); angle += was.angleTo(is); was.copy(is); });
+        expect(angle, next).toBeLessThan(most);
+      }
     });
   });
   it('draw the suction cup in softly when the learner goes on while one is bored', () => {
