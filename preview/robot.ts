@@ -104,11 +104,11 @@ function robotOf(hold: Hung): Robot {
   if (!robot) { robots.set(key, robot = new Robot(lookOf(hold), new Screen(), HANDS[state.hand].size)); world.add(robot.group); }
   return robot;
 }
-world.add(lookOf('usual').rail(straight(7)));
+world.add(lookOf('spine').rail(straight(7)));
 /** The parts of the picture, from left to right. */
 type Pane = Readonly<{ hold: Hung; label?: string; pose?: Pose }>;
 function panes(): readonly Pane[] {
-  const { beside } = MOVES[state.move]!, hold = state.hold === 'all' ? 'usual' : state.hold;
+  const { beside } = MOVES[state.move]!, hold = state.hold === 'all' ? 'spine' : state.hold;
   if (beside) return [{ hold, label: '今のポーズ' }, { hold, label: 'ひじの低いポーズ', pose: beside }];
   return state.hold === 'all' ? (Object.keys(HOLDS) as Hung[]).map(one => ({ hold: one, label: HOLDS[one].label })) : [{ hold }];
 }
