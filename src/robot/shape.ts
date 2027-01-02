@@ -263,13 +263,18 @@ function arm(k: Kit, side: Side) {
     k.rounded(.17, .34, .035, .03, 'edge', RAIL.r - .01, 0, RAIL.z + z);
     if (z < 0) for (const y of [-.11, .11]) k.bolt(V(RAIL.r - .01, y, RAIL.z + z - .025), V(0, 0, -1), .032);
   }
-  const { r, z } = SOCKET, at = (turn: Quaternion) => new Matrix4().compose(V(r, 0, z), turn, V(1, 1, 1));
-  k.rod(V(r - .25, 0, z), V(r - .12, 0, z), .18, 'black', 28);
-  k.add('black', new SphereGeometry(.2475, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), at(new Quaternion().setFromUnitVectors(UP, V(-1, 0, 0))));
-  k.add('edge', new TorusGeometry(.2385, .0135, 8, 32), at(new Quaternion().setFromAxisAngle(UP, Math.PI / 2)));
+  // A turned bowl, the ring that keeps the ball in it, with its screws, and a seal. All stay below the middle of the ball, as the arm leans over by 68 degrees.
+  const { r, z } = SOCKET, out = new Matrix4().compose(V(r, 0, z), new Quaternion().setFromUnitVectors(UP, V(1, 0, 0)), V(1, 1, 1));
+  const turned = (paint: Paint, profile: readonly (readonly [number, number])[]) => k.add(paint, new LatheGeometry(profile.map(([x, y]) => new Vector2(x, y)), 40), out);
+  turned('black', [[0, -.25], [.178, -.25], [.18, -.248], [.18, -.216], [.184, -.212], [.205, -.2], [.229, -.155], [.243, -.105], [.244, -.092], [.235, -.088], [.235, -.07]]);
+  turned('edge', [[.234, -.076], [.253, -.076], [.256, -.073], [.256, -.017], [.25, -.011], [.215, -.011], [.212, -.014]]);
+  turned('rubber', [[.217, -.014], [.215, -.007], [.211, -.004], [.205, -.005]]);
+  for (let i = 0; i < 8; i++) { const a = (i + .5) * Math.PI / 4, y = .234 * Math.cos(a), dz = .234 * Math.sin(a); k.rod(V(r - .02, y, z + dz), V(r - .005, y, z + dz), .0125, 'steel', 12); k.rod(V(r - .006, y, z + dz), V(r - .0045, y, z + dz), .006, 'dark', 6); }
   // The first link, upright: the tube begins at the shoulder, and the rod at the other end.
   tube(on('first'), .15, TUBE, THICK.first);
-  k.ball(.20625, 'steel');
+  // The ball, and the collar that the tube stands on. The ball is open where the collar hides it, and at the other side, deep in the bowl.
+  k.add('steel', new SphereGeometry(.20625, 40, 20, 0, Math.PI * 2, .2, 2.5));
+  k.add('edge', new LatheGeometry([[.07, .188], [.075, .191], [.075, .205], [.072, .209], [.058, .214]].map(([x, y]) => new Vector2(x, y)), 28));
   piston(on('rod'), -ROD, -.07, THICK.first);
   // The joint between shoulder and elbow is made like the wrist.
   fork(on, 'midYoke', 'mid', { gap: .088, thick: .042, r: .108, from: .165, to: .25, root: .112 });

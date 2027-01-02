@@ -37,6 +37,7 @@ const VIEWS: Record<string, { label: string; at: readonly [number, number, numbe
   top: { label: '上', at: [0, 0, -1.7], yaw: 0, pitch: Math.PI / 2 - .001, size: [6.8, 5] },
   face: { label: '顔', at: [0, -.92, .1], yaw: 0, pitch: 0, size: [5.2, 3] },
   hand: { label: '手元', at: [2.976, -.25, 0], yaw: .5, pitch: .1, size: [1.5, 1.5] },
+  shoulder: { label: '肩の付け根', at: [0, 0, 0], yaw: 2.2, pitch: .15, size: [1.5, 1.3], follow: 'right.first' },
   middle: { label: '肩とひじの間', at: [0, 0, 0], yaw: .9, pitch: .15, size: [1.7, 1.5], follow: 'right.mid' },
   elbow: { label: 'ひじ', at: [0, 0, 0], yaw: .9, pitch: .15, size: [1.7, 1.5], follow: 'right.elbow' },
   wrist: { label: '手首', at: [1.7, -1.05, 2.1], yaw: .5, pitch: .1, size: [1.7, 1.5] },
