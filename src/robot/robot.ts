@@ -2,7 +2,7 @@ import { Bone, Color, CubicBezierCurve3, DataTexture, Euler, Group, Matrix4, Mes
 import { bend, finger, PALM } from './arm';
 import { rest, type ArmPose, type Pose } from './motion';
 import type { Screen } from './screen';
-import { ANCHOR, BACK, BONES, CUP, ELBOW_CABLE, FINGERS, HAND, joined, PAINTS, partsOf, PLUGS, railOf, shoulderAt, SIDES, slideAngle, SUPPORT, WRIST_CABLE, type Side, type Track } from './shape';
+import { ANCHOR, BACK, BONES, CUP, ELBOW_CABLE, FINGERS, HAND, joined, PAINTS, partsOf, PLUGS, railOf, shoulderAt, SIDES, slideAngle, SUPPORT, WRIST_CABLE, type Hold, type Side, type Track } from './shape';
 
 const UP = new Vector3(0, 1, 0), X = new Vector3(1, 0, 0), Z = new Vector3(0, 0, 1);
 
@@ -116,9 +116,9 @@ export class RobotLook {
   readonly rim: { value: number };
   readonly geometry: BufferGeometry;
   readonly material: MeshStandardMaterial;
-  constructor(rim = 0) {
+  constructor(rim = 0, hold?: Hold) {
     this.rim = { value: rim };
-    const parts = partsOf(), paints = Object.values(PAINTS);
+    const parts = partsOf(hold), paints = Object.values(PAINTS);
     this.geometry = joined(parts);
     parts.forEach(p => p.geometry.dispose());
     const strip = (texels: number[][]) => { const t = new DataTexture(new Uint8Array(texels.flat()), paints.length, 1); t.minFilter = t.magFilter = NearestFilter; t.needsUpdate = true; return t; };

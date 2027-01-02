@@ -46,7 +46,7 @@ export const BONES: readonly string[] = ['mount', 'support', 'fork', 'body', ...
 /** What a part is made of: color, metalness and roughness. */
 /** `matte` is for what lies deep between other parts: a smooth metal there would mirror a light that cannot reach it. */
 export const PAINTS = { black: [0x171a20, .65, .3], edge: [0x30353d, .65, .3], matte: [0x30353d, .05, .85], dark: [0x0b0e12, .35, .42], steel: [0x656c75, .8, .28], rubber: [0x171b20, .05, .8] } as const;
-type Paint = keyof typeof PAINTS;
+export type Paint = keyof typeof PAINTS;
 /** A part hangs on one bone, or each of its points on its own (`bones`). */
 export type Part = Readonly<{ bone: string; bones?: readonly string[]; paint: Paint; geometry: BufferGeometry }>;
 type Point = readonly [number, number, number];
@@ -55,7 +55,7 @@ const V = (x: number, y: number, z: number) => new Vector3(x, y, z), UP = V(0, 1
 const along = (a: Vector3, b: Vector3) => new Matrix4().compose(a.clone().add(b).multiplyScalar(.5), new Quaternion().setFromUnitVectors(UP, b.clone().sub(a).normalize()), V(1, 1, 1));
 
 /** Collects parts. What is added lies in `frame` within the bone. */
-class Kit {
+export class Kit {
   readonly parts: Part[] = [];
   bone = 'body';
   frame = new Matrix4();
@@ -221,8 +221,8 @@ function beam(k: Kit, track: Track) {
     for (let n = 0; n < plates; n++) { const t = (n + .5) / plates; put(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, a.angle, .18, .05, .46, 3.805); }
   });
 }
-/** What runs on the rail: the carriage, the pole below it, and the bar that holds the support. */
-function mount(k: Kit) {
+/** What runs on the rail, down to the ring that holds the pole. */
+export function carriage(k: Kit) {
   k.bone = 'mount';
   const { x: pole, z: deep } = POLE;
   k.rounded(.92, .07, .76, .03, 'black', pole, 3.395, deep);
@@ -240,6 +240,11 @@ function mount(k: Kit) {
   // The ring under the carriage, and the pole.
   k.rod(V(pole, 3.3, deep), V(pole, 3.365, deep), .24, 'edge', 32);
   for (const turned of [1, 3, 5, 7]) k.bolt(V(pole + .2 * Math.cos(turned * Math.PI / 4), 3.3, deep + .2 * Math.sin(turned * Math.PI / 4)), V(0, -1, 0), .024);
+}
+/** The pole below the carriage, and the bar that holds the support. */
+function mount(k: Kit) {
+  k.bone = 'mount';
+  const { x: pole, z: deep } = POLE;
   k.rod(V(pole, 2.35 + LOW, deep), V(pole, 3.32, deep), .15, 'black', 28);
   // The straps that hold the cable on the pole.
   for (const y of [2.72, 2.02]) { k.rod(V(pole, y - .03, deep), V(pole, y + .03, deep), .158, 'edge', 28); k.clip(V(pole, y, -1), UP, .038); }
@@ -311,7 +316,7 @@ function support(k: Kit) {
   k.frame.identity();
 }
 /** The tube of a link, upright: it begins at `from` beside a ball, and ends at `to`, where the rod comes out. */
-function tube(k: Kit, from: number, to: number, r: number) {
+export function tube(k: Kit, from: number, to: number, r: number) {
   const wide = r * 1.155, ring = (a: number, b: number, mouth: number) => k.turned('edge', [[r * .98, a], [wide - .005, a], [wide, a + .005], [wide, b - .008], [wide - .008, b], [mouth, b]], 28);
   k.turned('black', [[r * .53, from], [r * .69, from + .07], [r, from + .17], [r, to - .10]], 28);
   ring(from + .19, from + .23, r * .98);
@@ -320,7 +325,7 @@ function tube(k: Kit, from: number, to: number, r: number) {
   k.turned('rubber', [[r * .86, to - .002], [r * .8, to + .011], [r * .64, to + .009]], 28);
 }
 /** The rod that comes out of a tube, and the cap at its `end`, which is `cap` long and never gets into the tube. */
-function piston(k: Kit, from: number, end: number, r: number, cap: number) {
+export function piston(k: Kit, from: number, end: number, r: number, cap: number) {
   k.rod(V(0, from, 0), V(0, end - .08, 0), r * .645, 'steel', 28);
   k.rod(V(0, end - .08 - cap, 0), V(0, end - .08, 0), r * .867, 'black', 28);
 }
@@ -330,7 +335,7 @@ export const CUP = { lip: .18, travel: .49 } as const;
  * A joint that bends around a bolt (x). The cheeks turn on the end of one link (y), with their root `from` to `to` below the bolt, and the next link turns on the neck.
  * `gap` is from the middle to a cheek, and `r` is how round its end is.
  */
-function fork(on: (bone: string) => Kit, yoke: string, neck: string, { gap, thick, r, from, to, root }: Readonly<Record<'gap' | 'thick' | 'r' | 'from' | 'to' | 'root', number>>) {
+export function fork(on: (bone: string) => Kit, yoke: string, neck: string, { gap, thick, r, from, to, root }: Readonly<Record<'gap' | 'thick' | 'r' | 'from' | 'to' | 'root', number>>) {
   const k = on(yoke), out = gap + thick, long = from + .03;
   k.rod(V(0, -to, 0), V(0, -from, 0), root, 'edge', 32);
   for (const side of [-1, 1]) {
@@ -420,9 +425,12 @@ function arm(k: Kit, side: Side) {
 }
 /** The parts of a rail. */
 export function railOf(track: Track): Part[] { const k = new Kit(); k.bone = 'mount'; beam(k, track); return k.parts; }
-export function partsOf(): Part[] {
+/** What holds the head, between the carriage on the ceiling and the fork behind the screen. */
+export type Hold = (k: Kit) => void;
+const usual: Hold = k => { mount(k); support(k); };
+export function partsOf(hold = usual): Part[] {
   const k = new Kit();
-  head(k); mount(k); support(k); SIDES.forEach(side => arm(k, side));
+  head(k); carriage(k); hold(k); k.frame.identity(); SIDES.forEach(side => arm(k, side));
   return k.parts;
 }
 /** All parts as one skinned shape. The first coordinate of the texture tells the paint. */
