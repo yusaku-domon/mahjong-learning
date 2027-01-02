@@ -65,6 +65,8 @@ npm run preview
 - `src/store.ts` — 途中の対局、設定、戦績の保存(このブラウザーの中だけ)
 - `src/panels.ts`、`src/result.ts`、`src/words.ts` — ホームや設定などの画面、結果の画面、共通の言葉と部品
 - `src/scene/` — 卓・牌・サイコロの描画、座席配置、着席視点、移動アニメーション
+- `src/robot/` — 天井から吊るしたテレビ型ロボット(まだ対局画面では使っていません)。`shape.ts` が形、`arm.ts` が腕と指の計算、`motion.ts` が動き、`robot.ts` が骨組み、`screen.ts` が画面の目と文字
+- `preview/` — ロボットだけを見る見本。`npm run dev` の間に `/preview/robots.html` で開きます。公開はされません
 - `src/tile-art.ts` — 34種類と赤5の牌の絵(3Dと平面で共用)
 - `src/scorePreview.ts` — 点数の動きを学ぶ画面
 - `src/main.ts` — 画面と操作
